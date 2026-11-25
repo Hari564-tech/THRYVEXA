@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="TYC AI">
+  <rect width="32" height="32" rx="8" fill="#050505"/>
+  <path fill="#ececec" d="M5.6 7.4h13.2v3.6H13.6v13.6h-3.6V11H5.6z"/>
+  <path fill="#f97316" d="M15.4 23.8 25.2 8.2l2.6 1.6L18 25.4z"/>
+</svg>
