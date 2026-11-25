@@ -19,6 +19,7 @@ import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
@@ -74,6 +75,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiContextMemoryRoute = ApiContextMemoryRouteImport.update({
+  id: '/api/context/memory',
+  path: '/api/context/memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
   id: '/api/gateway/openrouter',
   path: '/api/gateway/openrouter',
@@ -106,6 +112,7 @@ export interface FileRoutesByFullPath {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -122,6 +129,7 @@ export interface FileRoutesByTo {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -139,6 +147,7 @@ export interface FileRoutesById {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/context/memory'
     | '/api/gateway/openrouter'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -173,6 +183,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/context/memory'
     | '/api/gateway/openrouter'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -189,6 +200,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/context/memory'
     | '/api/gateway/openrouter'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -206,6 +218,7 @@ export interface RootRouteChildren {
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiContextMemoryRoute: typeof ApiContextMemoryRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
   ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
 }
@@ -282,6 +295,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/context/memory': {
+      id: '/api/context/memory'
+      path: '/api/context/memory'
+      fullPath: '/api/context/memory'
+      preLoaderRoute: typeof ApiContextMemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gateway/openrouter': {
       id: '/api/gateway/openrouter'
       path: '/api/gateway/openrouter'
@@ -347,6 +367,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiContextMemoryRoute: ApiContextMemoryRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
   ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,
 }

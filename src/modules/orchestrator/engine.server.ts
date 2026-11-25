@@ -4,6 +4,11 @@ import { AgentIdSchema, type SpecializedAgentId } from "../agents/types.ts";
 import { listWorkspaceTree, readWorkspaceFile } from "../file-system/workspace-reader.server.ts";
 import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
 import type { RoutingMode } from "../model-gateway/types.ts";
+import {
+  indexWorkspaceProject,
+  listIndexedFiles,
+  retrieveScopedContext,
+} from "../project-context/context.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
 import { isBudgetExhausted, scheduleReadyTasks, validateTaskGraph } from "./dag.ts";
@@ -277,7 +282,27 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
   emit({ type: "run.planning", runId: run.id, event: planEv });
 
   const supervisor = findSpecializedAgent("supervisor");
-  const contextDigest = summarizeWorkspaceContext(workspaceRoot, opts.activeFilePath);
+  try {
+    const existingIdx = await listIndexedFiles(opts.user.id, opts.projectId, sql);
+    if (existingIdx.length === 0) {
+      await indexWorkspaceProject(opts.user.id, opts.projectId, workspaceRoot, sql);
+    }
+  } catch {
+    /* indexing failure must not block planning */
+  }
+  const scoped = await retrieveScopedContext({
+    userId: opts.user.id,
+    projectId: opts.projectId,
+    query: opts.instruction,
+    agentScopes: supervisor.memoryScope,
+    sqlOverride: sql,
+  }).catch(() => ({ contextBlock: "" }));
+  const contextDigest = [
+    summarizeWorkspaceContext(workspaceRoot, opts.activeFilePath),
+    scoped.contextBlock,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   const agentList = SPECIALIZED_AGENTS.map((a) => `${a.id} (${a.role})`).join(", ");
 
   const startedPlanAt = Date.now();
@@ -568,6 +593,15 @@ export async function continueAutonomousExecution(opts: {
           })
           .join("\n\n");
 
+        const scopedContext = await retrieveScopedContext({
+          userId: opts.userId,
+          projectId: run.projectId,
+          query: `${task.title} ${task.description}`,
+          agentScopes: agent.memoryScope,
+          maxChars: 2400,
+          sqlOverride: sql,
+        }).catch(() => ({ contextBlock: "" }));
+
         const startedAt = Date.now();
         const completion = await executeGatewayCompletion({
           messages: [
@@ -581,6 +615,7 @@ export async function continueAutonomousExecution(opts: {
                 `Overall Goal: ${run.userInstruction}`,
                 `Assigned Task: ${task.title}`,
                 `Instructions: ${task.description}`,
+                scopedContext.contextBlock,
                 upstreamNotes ? `Completed Dependencies:\n${upstreamNotes}` : "",
                 fileExcerpts ? `Workspace Context:\n${fileExcerpts}` : "",
               ]

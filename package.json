@@ -16,7 +16,7 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/workspace-schema.test.ts src/lib/ide-store.test.ts src/modules/security/security.test.ts src/modules/orchestrator/architecture.test.ts src/modules/orchestrator/orchestrator-runtime.test.ts src/modules/db/migration.test.ts src/modules/file-system/workspace-reader.test.ts src/modules/projects/projects.test.ts src/modules/model-gateway/gateway.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/workspace-schema.test.ts src/lib/ide-store.test.ts src/modules/security/security.test.ts src/modules/orchestrator/architecture.test.ts src/modules/orchestrator/orchestrator-runtime.test.ts src/modules/db/migration.test.ts src/modules/file-system/workspace-reader.test.ts src/modules/projects/projects.test.ts src/modules/model-gateway/gateway.test.ts src/modules/project-context/context.test.ts",
     "test:scripts": "node --test scripts/*.test.mjs",
     "lint": "eslint .",
     "format": "prettier --write ."

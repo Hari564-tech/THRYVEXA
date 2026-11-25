@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 6 — Codebase Symbol Indexer & Scoped Project Memory
+- **Added**: Language-aware symbol extractor and PGLite/Postgres codebase indexer (`ide_project_files`), secret-scrubbed scoped memory repository (`ide_project_memory`), and token-budgeted agent context retrieval (`src/modules/project-context/context.server.ts`).
+- **Added**: `/api/context/memory` endpoint (`index_workspace`, `save_memory`, `delete_memory`, `query_context`) and integrated live symbol/memory context injection directly into the Milestone 5 Supervisor & Specialist orchestration loop.
+- **Changed**: Upgraded `KnowledgeHub` (`src/components/AppViews.tsx`) with workspace symbol indexing and scoped architecture memory management.
+
 ### Milestone 5 — 15-Agent Runtime, Server DAG Orchestrator & Live SSE Stream
 - **Added**: Relational run/task/event/usage persistence (`src/modules/orchestrator/runs.server.ts`) enforcing strict `owner_id` run isolation and summary verification counts.
 - **Added**: Autonomous Supervisor goal decomposition, dependency-ordered parallel DAG execution (`maxConcurrency = 3`, overlapping write-path locks, token/iteration/cost budget guards, and human approval pausing) in `src/modules/orchestrator/engine.server.ts`.
