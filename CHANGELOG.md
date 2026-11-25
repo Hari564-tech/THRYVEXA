@@ -2,6 +2,10 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 7 — Safe File Operations, Unified Diffs & Atomic Rollback
+- **Added**: Path-guarded atomic file writer (`src/modules/file-system/workspace-writer.server.ts`) supporting `create`, `write` (with SHA-256 optimistic concurrency guard), surgical `patch`, `rename`, `delete`, unified diff generation, and full `rollbackChangeSet` backed by `ide_change_sets`.
+- **Changed**: Upgraded `/api/ide-files` (`GET ?action=changes` & `POST` mutations requiring authenticated ownership) plus Monaco `Save` (`Ctrl/Cmd+S`), `Rollback`, and Explorer `+ New File`.
+
 ### Milestone 6 — Codebase Symbol Indexer & Scoped Project Memory
 - **Added**: Language-aware symbol extractor and PGLite/Postgres codebase indexer (`ide_project_files`), secret-scrubbed scoped memory repository (`ide_project_memory`), and token-budgeted agent context retrieval (`src/modules/project-context/context.server.ts`).
 - **Added**: `/api/context/memory` endpoint (`index_workspace`, `save_memory`, `delete_memory`, `query_context`) and integrated live symbol/memory context injection directly into the Milestone 5 Supervisor & Specialist orchestration loop.

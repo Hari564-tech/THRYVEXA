@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Columns2, FileCode, RotateCcw, Sparkles, X, Eye } from "lucide-react";
+import { Columns2, FileCode, RotateCcw, Save, Sparkles, Undo2, X, Eye } from "lucide-react";
 import type { editor } from "monaco-editor";
 import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
@@ -92,6 +92,10 @@ export function MonacoPane() {
   const closeTab = useIdeStore((s) => s.closeTab);
   const updateTabContent = useIdeStore((s) => s.updateTabContent);
   const revertTab = useIdeStore((s) => s.revertTab);
+  const saveFileToDisk = useIdeStore((s) => s.saveFileToDisk);
+  const savingFile = useIdeStore((s) => s.savingFile);
+  const changeSets = useIdeStore((s) => s.changeSets);
+  const rollbackChange = useIdeStore((s) => s.rollbackChange);
   const cursor = useIdeStore((s) => s.cursor);
   const setCursor = useIdeStore((s) => s.setCursor);
   const revealTarget = useIdeStore((s) => s.revealTarget);
@@ -176,6 +180,26 @@ export function MonacoPane() {
           <div className="flex shrink-0 items-center gap-1 border-l border-line px-2">
             <button
               type="button"
+              disabled={!activeTab.dirty || savingFile}
+              onClick={() => {
+                void saveFileToDisk(activeTab.path).then((r) => {
+                  if (r.ok) toast.success(`Saved ${activeTab.name}`);
+                  else toast.error(r.error || "Sign in to commit file edits to disk");
+                });
+              }}
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded px-2 text-[11px]",
+                activeTab.dirty
+                  ? "bg-accent text-accent-fg hover:opacity-90"
+                  : "text-dim opacity-50",
+              )}
+              title="Atomic save to disk with SHA-256 verification (Ctrl/Cmd+S)"
+            >
+              <Save className="size-3" />
+              {savingFile ? "Saving..." : "Save"}
+            </button>
+            <button
+              type="button"
               onClick={() => setEditorMode(editorMode === "code" ? "diff" : "code")}
               className={cn(
                 "inline-flex h-6 items-center gap-1 rounded px-2 text-[11px]",
@@ -197,6 +221,27 @@ export function MonacoPane() {
                 Revert
               </button>
             ) : null}
+            {(() => {
+              const latestApplied = changeSets.find(
+                (c) => c.status === "applied" && c.diffs.some((d) => d.path === activeTab.path),
+              );
+              return latestApplied ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void rollbackChange(latestApplied.id).then((r) => {
+                      if (r.ok) toast.success(`Rolled back ${activeTab.name}`);
+                      else toast.error(r.error || "Rollback failed");
+                    });
+                  }}
+                  className="inline-flex h-6 items-center gap-1 rounded px-2 text-[11px] text-mist hover:bg-raised hover:text-ink"
+                  title="Rollback last persisted disk commit for this file"
+                >
+                  <Undo2 className="size-3" />
+                  Rollback
+                </button>
+              ) : null;
+            })()}
             {activeTab.language === "html" ? (
               <button
                 type="button"
@@ -234,7 +279,7 @@ export function MonacoPane() {
               </h2>
               <p className="mt-2 text-sm text-mist">
                 Select any file from the workspace explorer or jump straight into core architecture files below.
-                Ctrl/Cmd+K opens commands; draft edits preview diffs immediately (disk commits & rollback arrive in Milestone 7).
+                Ctrl/Cmd+K opens commands; Ctrl/Cmd+S commits atomic edits with SHA-256 verification and instant rollback.
               </p>
               <div className="mt-5 grid gap-2 sm:grid-cols-2">
                 {QUICK_OPEN_FILES.map((item) => (
@@ -299,13 +344,20 @@ export function MonacoPane() {
                 setCursor(ev.position.lineNumber, ev.position.column);
               });
               ed.addCommand(m.KeyMod.CtrlCmd | m.KeyCode.KeyS, () => {
-                const current = useIdeStore.getState().tabs.find((t) => t.path === activeTab.path);
-                if (current?.language === "html") {
-                  useTYC.getState().setPreview(current.content, current.name);
-                  toast.success("HTML buffer synced to live preview (disk writes lock until Milestone 7)");
-                } else {
-                  toast.message("Buffer synced in IDE state (atomic disk save & rollback ship in Milestone 7)");
-                }
+                void useIdeStore
+                  .getState()
+                  .saveFileToDisk(activeTab.path)
+                  .then((r) => {
+                    if (r.ok) {
+                      const current = useIdeStore.getState().tabs.find((t) => t.path === activeTab.path);
+                      if (current?.language === "html") {
+                        useTYC.getState().setPreview(current.content, current.name);
+                      }
+                      toast.success(`Saved ${activeTab.name} atomically`);
+                    } else {
+                      toast.error(r.error || "Sign in required to save edits to disk");
+                    }
+                  });
               });
             }}
             options={{

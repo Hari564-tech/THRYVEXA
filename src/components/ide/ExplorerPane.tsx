@@ -1,5 +1,6 @@
-import { ChevronDown, ChevronRight, FileCode2, Folder, FolderOpen, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Folder, FolderOpen, RefreshCw, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
 import type { WorkspaceTreeNode } from "@/modules/file-system/workspace-reader.server";
 import { cn } from "@/lib/utils";
@@ -115,9 +116,12 @@ export function ExplorerPane() {
   const searchResults = useIdeStore((s) => s.searchResults);
   const searchLoading = useIdeStore((s) => s.searchLoading);
   const searchFiles = useIdeStore((s) => s.searchFiles);
+  const createWorkspaceFile = useIdeStore((s) => s.createWorkspaceFile);
 
   const [filterText, setFilterText] = useState("");
   const [searchInput, setSearchInput] = useState(searchQuery);
+  const [newFileOpen, setNewFileOpen] = useState(false);
+  const [newFilePath, setNewFilePath] = useState("");
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -144,16 +148,61 @@ export function ExplorerPane() {
             Search
           </button>
         </div>
-        <button
-          type="button"
-          aria-label="Refresh files"
-          onClick={() => void loadTree()}
-          className="grid size-7 place-items-center rounded text-mist hover:bg-raised hover:text-ink"
-          title="Refresh workspace files"
-        >
-          <RefreshCw className={cn("size-3.5", treeLoading && "animate-spin")} />
-        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            aria-label="New file"
+            onClick={() => setNewFileOpen((v) => !v)}
+            className="grid size-7 place-items-center rounded text-mist hover:bg-raised hover:text-ink"
+            title="Create new workspace file"
+          >
+            <FilePlus2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Refresh files"
+            onClick={() => void loadTree()}
+            className="grid size-7 place-items-center rounded text-mist hover:bg-raised hover:text-ink"
+            title="Refresh workspace files"
+          >
+            <RefreshCw className={cn("size-3.5", treeLoading && "animate-spin")} />
+          </button>
+        </div>
       </div>
+
+      {newFileOpen ? (
+        <form
+          className="flex items-center gap-1 border-b border-line bg-void p-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = newFilePath.trim();
+            if (!target) return;
+            void createWorkspaceFile(target, "").then((r) => {
+              if (r.ok) {
+                setNewFilePath("");
+                setNewFileOpen(false);
+                toast.success(`Created ${target}`);
+              } else {
+                toast.error(r.error || "Sign in to create workspace files");
+              }
+            });
+          }}
+        >
+          <input
+            value={newFilePath}
+            onChange={(e) => setNewFilePath(e.target.value)}
+            placeholder="path/file.ts"
+            className="h-7 min-w-0 flex-1 rounded border border-line bg-panel px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={!newFilePath.trim()}
+            className="h-7 rounded bg-accent px-2 text-[11px] font-medium text-accent-fg disabled:opacity-40"
+          >
+            Add
+          </button>
+        </form>
+      ) : null}
 
       {explorerTab === "files" ? (
         <>

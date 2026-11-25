@@ -9,6 +9,7 @@ import type {
   PersistedTaskRecord,
 } from "../modules/orchestrator/runs.server.ts";
 import type { VerificationBreakdown } from "../modules/orchestrator/types.ts";
+import type { ChangeSetRecord } from "../modules/file-system/workspace-writer.server.ts";
 import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "../modules/file-system/workspace-reader.server.ts";
 import { uid } from "./utils.ts";
 
@@ -169,6 +170,8 @@ interface IdeState {
   runsHistory: AgentRunRecord[];
   orchestrating: boolean;
   orchestrationError: string | null;
+  changeSets: ChangeSetRecord[];
+  savingFile: boolean;
   diagnostics: IdeDiagnostic[];
   logs: IdeLogLine[];
   previewUrl: string;
@@ -203,6 +206,10 @@ interface IdeState {
   updateTabContent: (path: string, content: string) => void;
   revertTab: (path: string) => void;
   closeTab: (path: string) => void;
+  saveFileToDisk: (path: string) => Promise<{ ok: boolean; error?: string }>;
+  createWorkspaceFile: (path: string, content?: string) => Promise<{ ok: boolean; error?: string }>;
+  loadChangeSets: () => Promise<void>;
+  rollbackChange: (changeSetId: string) => Promise<{ ok: boolean; error?: string }>;
   loadRuns: () => Promise<void>;
   selectRun: (runId: string) => Promise<void>;
   launchAutonomousRun: (instruction: string, preferredModelId?: string) => Promise<void>;
@@ -273,6 +280,8 @@ export const useIdeStore = create<IdeState>()(
       runsHistory: [],
       orchestrating: false,
       orchestrationError: null,
+      changeSets: [],
+      savingFile: false,
       diagnostics: [],
       logs: DEFAULT_LOGS,
       previewUrl: "",
@@ -590,6 +599,130 @@ export const useIdeStore = create<IdeState>()(
         const tabs = get().tabs.filter((t) => t.path !== path);
         const active = get().activeTabPath === path ? (tabs.at(-1)?.path ?? null) : get().activeTabPath;
         set({ tabs, activeTabPath: active });
+      },
+
+      saveFileToDisk: async (path) => {
+        const tab = get().tabs.find((t) => t.path === path);
+        if (!tab) return { ok: false, error: "Buffer not found." };
+        set({ savingFile: true });
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              action: "write",
+              path: tab.path,
+              content: tab.content,
+              expectedSha256: tab.sha256 || undefined,
+            }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            file?: { sha256: string; content: string; language: string };
+            changeSet?: ChangeSetRecord;
+          };
+          get().appendLog({
+            channel: "output",
+            level: res.ok ? "info" : "error",
+            text: res.ok
+              ? `Saved ${tab.path} atomically (sha256:${data.file?.sha256.slice(0, 10)})`
+              : `Save failed for ${tab.path}: ${data.error || res.status}`,
+          });
+          if (!res.ok || !data.ok || !data.file) {
+            set({ savingFile: false });
+            return { ok: false, error: data.error || "Unable to save file." };
+          }
+          set({
+            savingFile: false,
+            tabs: get().tabs.map((t) =>
+              t.path === path
+                ? {
+                    ...t,
+                    originalContent: data.file!.content,
+                    content: data.file!.content,
+                    sha256: data.file!.sha256,
+                    dirty: false,
+                  }
+                : t,
+            ),
+            changeSets: data.changeSet ? [data.changeSet, ...get().changeSets.slice(0, 39)] : get().changeSets,
+          });
+          return { ok: true };
+        } catch (err) {
+          set({ savingFile: false });
+          return { ok: false, error: err instanceof Error ? err.message : "Save request failed." };
+        }
+      },
+
+      createWorkspaceFile: async (path, content = "") => {
+        const clean = path.trim();
+        if (!clean) return { ok: false, error: "File path is required." };
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "create", path: clean, content }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            error?: string;
+            file?: { path: string };
+            changeSet?: ChangeSetRecord;
+          };
+          if (!res.ok || !data.ok || !data.file) {
+            return { ok: false, error: data.error || "Failed to create file." };
+          }
+          if (data.changeSet) {
+            set({ changeSets: [data.changeSet, ...get().changeSets.slice(0, 39)] });
+          }
+          await get().loadTree();
+          await get().openFile(data.file.path);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : "Create file failed." };
+        }
+      },
+
+      loadChangeSets: async () => {
+        try {
+          const res = await fetch("/api/ide-files?action=changes");
+          if (!res.ok) return;
+          const data = (await res.json()) as { ok?: boolean; changes?: ChangeSetRecord[] };
+          if (data.ok && Array.isArray(data.changes)) {
+            set({ changeSets: data.changes });
+          }
+        } catch {
+          /* ignore */
+        }
+      },
+
+      rollbackChange: async (changeSetId) => {
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "rollback", changeSetId }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string };
+          if (!res.ok || !data.ok) {
+            return { ok: false, error: data.error || "Rollback failed." };
+          }
+          set({
+            changeSets: get().changeSets.map((c) =>
+              c.id === changeSetId ? { ...c, status: "rolled_back" } : c,
+            ),
+          });
+          await get().loadTree();
+          const active = get().activeTabPath;
+          if (active) {
+            get().closeTab(active);
+            await get().openFile(active);
+          }
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : "Rollback request failed." };
+        }
       },
 
       loadRuns: async () => {
