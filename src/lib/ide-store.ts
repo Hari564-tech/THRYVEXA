@@ -2,6 +2,13 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { DEFAULT_MODEL_CATALOG } from "../modules/model-gateway/registry.ts";
 import type { ModelDescriptor, RoutingMode } from "../modules/model-gateway/types.ts";
+import type {
+  AgentRunRecord,
+  AgentRunSnapshot,
+  ExecutionEventRecord,
+  PersistedTaskRecord,
+} from "../modules/orchestrator/runs.server.ts";
+import type { VerificationBreakdown } from "../modules/orchestrator/types.ts";
 import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "../modules/file-system/workspace-reader.server.ts";
 import { uid } from "./utils.ts";
 
@@ -155,6 +162,13 @@ interface IdeState {
   liveModels: ModelDescriptor[];
   liveModelsSynced: boolean;
   liveModelsLoading: boolean;
+  activeRun: AgentRunRecord | null;
+  runTasks: PersistedTaskRecord[];
+  runEvents: ExecutionEventRecord[];
+  runVerification: VerificationBreakdown | null;
+  runsHistory: AgentRunRecord[];
+  orchestrating: boolean;
+  orchestrationError: string | null;
   diagnostics: IdeDiagnostic[];
   logs: IdeLogLine[];
   previewUrl: string;
@@ -189,6 +203,11 @@ interface IdeState {
   updateTabContent: (path: string, content: string) => void;
   revertTab: (path: string) => void;
   closeTab: (path: string) => void;
+  loadRuns: () => Promise<void>;
+  selectRun: (runId: string) => Promise<void>;
+  launchAutonomousRun: (instruction: string, preferredModelId?: string) => Promise<void>;
+  decideRunApproval: (runId: string, taskId: string, approve: boolean) => Promise<void>;
+  cancelAutonomousRun: (runId: string) => Promise<void>;
 }
 
 const DEFAULT_LOGS: IdeLogLine[] = [
@@ -247,6 +266,13 @@ export const useIdeStore = create<IdeState>()(
       liveModels: [...DEFAULT_MODEL_CATALOG],
       liveModelsSynced: false,
       liveModelsLoading: false,
+      activeRun: null,
+      runTasks: [],
+      runEvents: [],
+      runVerification: null,
+      runsHistory: [],
+      orchestrating: false,
+      orchestrationError: null,
       diagnostics: [],
       logs: DEFAULT_LOGS,
       previewUrl: "",
@@ -564,6 +590,210 @@ export const useIdeStore = create<IdeState>()(
         const tabs = get().tabs.filter((t) => t.path !== path);
         const active = get().activeTabPath === path ? (tabs.at(-1)?.path ?? null) : get().activeTabPath;
         set({ tabs, activeTabPath: active });
+      },
+
+      loadRuns: async () => {
+        try {
+          const res = await fetch("/api/orchestrator/runs");
+          if (!res.ok) return;
+          const data = (await res.json()) as { ok?: boolean; runs?: AgentRunRecord[] };
+          if (data.ok && Array.isArray(data.runs)) {
+            set({ runsHistory: data.runs });
+          }
+        } catch {
+          /* ignore */
+        }
+      },
+
+      selectRun: async (runId) => {
+        try {
+          const res = await fetch(`/api/orchestrator/runs/${encodeURIComponent(runId)}`);
+          const data = (await res.json()) as { ok?: boolean; snapshot?: AgentRunSnapshot; error?: string };
+          if (!res.ok || !data.ok || !data.snapshot) {
+            set({ orchestrationError: data.error || "Unable to load run snapshot." });
+            return;
+          }
+          set({
+            activeRun: data.snapshot.run,
+            runTasks: data.snapshot.tasks,
+            runEvents: data.snapshot.events,
+            runVerification: data.snapshot.verification,
+            orchestrationError: null,
+          });
+        } catch (err) {
+          set({ orchestrationError: err instanceof Error ? err.message : "Failed to load run." });
+        }
+      },
+
+      launchAutonomousRun: async (instruction, preferredModelId) => {
+        const clean = instruction.trim();
+        if (!clean || get().orchestrating) return;
+        const byok = getOpenRouterByokKey();
+        const headers: Record<string, string> = {
+          "content-type": "application/json",
+          accept: "text/event-stream",
+        };
+        if (byok) headers["x-openrouter-key"] = byok;
+
+        set({
+          orchestrating: true,
+          orchestrationError: null,
+          intelligenceTab: "plan",
+          rightTab: "intelligence",
+        });
+
+        try {
+          const res = await fetch("/api/orchestrator/runs", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              instruction: clean,
+              routingMode: get().routingMode,
+              preferredModelId,
+              activeFilePath: get().activeTabPath ?? undefined,
+              stream: true,
+              autoExecute: true,
+            }),
+          });
+
+          if (!res.ok) {
+            const errData = (await res.json().catch(() => ({}))) as { error?: string };
+            set({
+              orchestrating: false,
+              orchestrationError: errData.error || `Orchestration error (${res.status}).`,
+            });
+            return;
+          }
+
+          const ctype = res.headers.get("content-type") ?? "";
+          if (ctype.includes("application/json")) {
+            const data = (await res.json()) as { snapshot?: AgentRunSnapshot };
+            if (data.snapshot) {
+              set({
+                activeRun: data.snapshot.run,
+                runTasks: data.snapshot.tasks,
+                runEvents: data.snapshot.events,
+                runVerification: data.snapshot.verification,
+              });
+            }
+            set({ orchestrating: false });
+            await get().loadRuns();
+            return;
+          }
+
+          if (!res.body) {
+            set({ orchestrating: false, orchestrationError: "Empty orchestration stream." });
+            return;
+          }
+
+          const reader = res.body.getReader();
+          const decoder = new TextDecoder();
+          let buf = "";
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += decoder.decode(value, { stream: true });
+            const lines = buf.split("\n");
+            buf = lines.pop() ?? "";
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed || !trimmed.startsWith("data:")) continue;
+              const raw = trimmed.slice(5).trim();
+              if (!raw) continue;
+              try {
+                const msg = JSON.parse(raw) as {
+                  type?: string;
+                  event?: ExecutionEventRecord;
+                  snapshot?: AgentRunSnapshot;
+                  detail?: string;
+                };
+                if (msg.snapshot) {
+                  set({
+                    activeRun: msg.snapshot.run,
+                    runTasks: msg.snapshot.tasks,
+                    runEvents: msg.snapshot.events,
+                    runVerification: msg.snapshot.verification,
+                  });
+                } else if (msg.event) {
+                  const ev = msg.event;
+                  set({
+                    runEvents: [...get().runEvents.filter((e) => e.id !== ev.id), ev],
+                  });
+                }
+                if (msg.type === "run.failed" && msg.detail) {
+                  set({ orchestrationError: msg.detail });
+                }
+              } catch {
+                /* ignore malformed frame */
+              }
+            }
+          }
+
+          set({ orchestrating: false });
+          await get().loadRuns();
+        } catch (err) {
+          set({
+            orchestrating: false,
+            orchestrationError: err instanceof Error ? err.message : "Orchestration stream failed.",
+          });
+        }
+      },
+
+      decideRunApproval: async (runId, taskId, approve) => {
+        const byok = getOpenRouterByokKey();
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        if (byok) headers["x-openrouter-key"] = byok;
+        set({ orchestrating: true, orchestrationError: null });
+        try {
+          const res = await fetch(`/api/orchestrator/runs/${encodeURIComponent(runId)}`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              action: approve ? "approve_task" : "reject_task",
+              taskId,
+            }),
+          });
+          const data = (await res.json()) as { ok?: boolean; snapshot?: AgentRunSnapshot; error?: string };
+          if (res.ok && data.ok && data.snapshot) {
+            set({
+              activeRun: data.snapshot.run,
+              runTasks: data.snapshot.tasks,
+              runEvents: data.snapshot.events,
+              runVerification: data.snapshot.verification,
+            });
+            await get().loadRuns();
+          } else {
+            set({ orchestrationError: data.error || "Unable to submit approval decision." });
+          }
+        } catch (err) {
+          set({ orchestrationError: err instanceof Error ? err.message : "Approval failed." });
+        } finally {
+          set({ orchestrating: false });
+        }
+      },
+
+      cancelAutonomousRun: async (runId) => {
+        try {
+          const res = await fetch(`/api/orchestrator/runs/${encodeURIComponent(runId)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "cancel" }),
+          });
+          const data = (await res.json()) as { ok?: boolean; snapshot?: AgentRunSnapshot };
+          if (res.ok && data.ok && data.snapshot) {
+            set({
+              activeRun: data.snapshot.run,
+              runTasks: data.snapshot.tasks,
+              runEvents: data.snapshot.events,
+              runVerification: data.snapshot.verification,
+              orchestrating: false,
+            });
+            await get().loadRuns();
+          }
+        } catch {
+          /* ignore */
+        }
       },
     }),
     {

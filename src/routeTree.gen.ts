@@ -20,7 +20,9 @@ import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
+import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
+import { Route as ApiOrchestratorRunsIdRouteImport } from './routes/api/orchestrator/runs.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -77,10 +79,20 @@ const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
   path: '/api/gateway/openrouter',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiOrchestratorRunsRoute = ApiOrchestratorRunsRouteImport.update({
+  id: '/api/orchestrator/runs',
+  path: '/api/orchestrator/runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiProjectsIdRoute = ApiProjectsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
   getParentRoute: () => ApiProjectsRoute,
+} as any)
+const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiOrchestratorRunsRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -95,7 +107,9 @@ export interface FileRoutesByFullPath {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -109,7 +123,9 @@ export interface FileRoutesByTo {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -124,7 +140,9 @@ export interface FileRoutesById {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -140,7 +158,9 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/gateway/openrouter'
+    | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/orchestrator/runs/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -154,7 +174,9 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/gateway/openrouter'
+    | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/orchestrator/runs/$id'
   id:
     | '__root__'
     | '/'
@@ -168,7 +190,9 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/gateway/openrouter'
+    | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/orchestrator/runs/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -183,6 +207,7 @@ export interface RootRouteChildren {
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
+  ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
 }
 
 declare module '@tanstack/react-router' {
@@ -264,12 +289,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGatewayOpenrouterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/orchestrator/runs': {
+      id: '/api/orchestrator/runs'
+      path: '/api/orchestrator/runs'
+      fullPath: '/api/orchestrator/runs'
+      preLoaderRoute: typeof ApiOrchestratorRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/projects/$id': {
       id: '/api/projects/$id'
       path: '/$id'
       fullPath: '/api/projects/$id'
       preLoaderRoute: typeof ApiProjectsIdRouteImport
       parentRoute: typeof ApiProjectsRoute
+    }
+    '/api/orchestrator/runs/$id': {
+      id: '/api/orchestrator/runs/$id'
+      path: '/$id'
+      fullPath: '/api/orchestrator/runs/$id'
+      preLoaderRoute: typeof ApiOrchestratorRunsIdRouteImport
+      parentRoute: typeof ApiOrchestratorRunsRoute
     }
   }
 }
@@ -286,6 +325,17 @@ const ApiProjectsRouteWithChildren = ApiProjectsRoute._addFileChildren(
   ApiProjectsRouteChildren,
 )
 
+interface ApiOrchestratorRunsRouteChildren {
+  ApiOrchestratorRunsIdRoute: typeof ApiOrchestratorRunsIdRoute
+}
+
+const ApiOrchestratorRunsRouteChildren: ApiOrchestratorRunsRouteChildren = {
+  ApiOrchestratorRunsIdRoute: ApiOrchestratorRunsIdRoute,
+}
+
+const ApiOrchestratorRunsRouteWithChildren =
+  ApiOrchestratorRunsRoute._addFileChildren(ApiOrchestratorRunsRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
@@ -298,6 +348,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
+  ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -2,6 +2,12 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 5 — 15-Agent Runtime, Server DAG Orchestrator & Live SSE Stream
+- **Added**: Relational run/task/event/usage persistence (`src/modules/orchestrator/runs.server.ts`) enforcing strict `owner_id` run isolation and summary verification counts.
+- **Added**: Autonomous Supervisor goal decomposition, dependency-ordered parallel DAG execution (`maxConcurrency = 3`, overlapping write-path locks, token/iteration/cost budget guards, and human approval pausing) in `src/modules/orchestrator/engine.server.ts`.
+- **Added**: `/api/orchestrator/runs` (list & SSE stream) and `/api/orchestrator/runs/$id` (inspect, approve, reject, resume, cancel) endpoints.
+- **Changed**: Upgraded `RightIntelligencePanel` (`Plan`, `Activity`, `Approvals`, `History` sub-tabs) and `ide-store.ts` with live multi-agent SSE state streaming and human approval controls.
+
 ### Milestone 4 — OpenRouter BYOK Model Gateway & Smart Routing
 - **Added**: OpenRouter `/api/v1` model normalizer, `/api/v1/key` tester (`src/modules/model-gateway/openrouter.server.ts`), and bounded retry/fallback completion executor with token cost accounting (`src/modules/model-gateway/executor.server.ts`).
 - **Added**: `/api/gateway/openrouter` endpoint supporting live OpenRouter catalog sync, key validation (with automatic `redactSecrets` / masking), and route preview.
