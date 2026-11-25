@@ -137,7 +137,7 @@ async function runTurn(opts: {
     }
     useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId, text);
     useTYC.getState().recordUsage(tokens, (performance.now() - opts.started) / 1000);
-  } catch (err) {
+  } catch {
     window.clearTimeout(idle);
     if (abort.signal.aborted && !timedOut) {
       useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId);

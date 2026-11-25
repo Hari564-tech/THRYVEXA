@@ -14,6 +14,8 @@ export default tseslint.config(
       ".vercel/**",
       ".nitro/**",
       "node_modules/**",
+      "npm-cache/**",
+      ".grok/**",
       "src/routeTree.gen.ts",
     ],
   },

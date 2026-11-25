@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased (NEXUS IDE Evolution)
+
+### Milestone 1 — Target Architecture, Schemas & Security Foundations
+- **Added**: Canonical Zod + TypeScript domain contracts in `src/modules/shared/contracts.ts`.
+- **Added**: Secret redaction (`redactSecrets`, `redactUnknown`, `maskApiKey`), path traversal + symlink containment (`resolveSafeWorkspacePath`, `isProtectedWorkspacePath`), and tiered shell command classifier (`classifyCommand`) under `src/modules/security/`.
+- **Added**: OpenRouter BYOK-ready model capability types, default catalog, capability matcher, and `smart/expert/budget/quality/fallback` router under `src/modules/model-gateway/`.
+- **Added**: All 15 specialized IDE agent definitions with prompt-injection security preamble and backward-compatible mapping for existing 10 TYC bots under `src/modules/agents/`.
+- **Added**: DAG task graph validator, overlapping write-path conflict checker, execution budget guard, and verification-stage summary under `src/modules/orchestrator/`.
+- **Added**: Relational IDE schema migration `migrations/0003_nexus_ide.sql` (PGLite & Postgres) and Supabase RLS schema `supabase/migrations/0001_nexus_core.sql`.
+- **Added**: Automated test suites for security guards, orchestrator/agent/gateway logic, and live PGLite SQL migration constraints.
+- **Fixed**: Resolved existing ESLint errors and warnings across `src/lib/workspace-schema.ts`, `src/lib/send-prompt.ts`, `src/components/CrewRoom.tsx`, `src/components/ModeSelector.tsx`, and `src/lib/app-data/client.server.ts`.
+
+### Milestone 0 — Repository Audit & Security Checkpoint
+- **Security Fix**: Removed hardcoded API keys from `src/lib/llm.server.ts`; added local `.env` hydration in `src/lib/env.server.ts` and `.env.example`.
+- **Added**: Initialized Git repository with clean `.gitignore`, `main` checkpoint, and immutable `backup/pre-nexus-audit` branch.
+- **Added**: Comprehensive evidence-based audit in `docs/AUDIT.md` and `PROGRESS.md`.

@@ -64,7 +64,7 @@ function isAppId(value: unknown): value is AppId {
 }
 
 function clip(value: unknown, max: number) {
-  return typeof value === "string" ? value.replace(/\u0000/g, "").slice(0, max) : "";
+  return typeof value === "string" ? value.replaceAll("\0", "").slice(0, max) : "";
 }
 
 function id(value: unknown, fallback: string) {

@@ -4,7 +4,7 @@ import type { Mode } from "@/lib/types";
 import { useTYC } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-export const MODES: { id: Mode; label: string; hint: string }[] = [
+const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "chat", label: "Chat", hint: "Direct answers" },
   { id: "think", label: "Deep Think", hint: "Slower, more rigorous" },
   { id: "build", label: "Build site", hint: "Live website preview" },

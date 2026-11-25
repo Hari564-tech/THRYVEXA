@@ -636,8 +636,8 @@ function Board({ project, className }: { project: CrewProject; className?: strin
   const laneValue = project.lanes.includes(taskLane) ? taskLane : (lanes[0]?.id ?? "frontend");
 
   useEffect(() => {
-    setTaskLane(lanes[0]?.id ?? "frontend");
-  }, [project.id]);
+    setTaskLane(orderedLanes(project.lanes)[0]?.id ?? "frontend");
+  }, [project.id, project.lanes]);
 
   return (
     <aside className={cn("custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line xl:w-96 xl:border-l", className)}>

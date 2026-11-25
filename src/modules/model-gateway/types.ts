@@ -1,0 +1,90 @@
+import { z } from "zod";
+
+export const OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
+
+export const ModelProviderIdSchema = z.enum([
+  "openrouter",
+  "groq",
+  "gemini",
+  "openai",
+  "anthropic",
+  "deepseek",
+  "local",
+]);
+
+export type ModelProviderId = z.infer<typeof ModelProviderIdSchema>;
+
+export const RoutingModeSchema = z.enum([
+  "smart",
+  "expert",
+  "budget",
+  "quality",
+  "fallback",
+]);
+
+export type RoutingMode = z.infer<typeof RoutingModeSchema>;
+
+export const ModelCapabilitiesSchema = z.object({
+  streaming: z.boolean(),
+  toolCalling: z.boolean(),
+  structuredOutput: z.boolean(),
+  vision: z.boolean(),
+  reasoning: z.boolean(),
+  contextWindow: z.number().int().positive(),
+  maxOutputTokens: z.number().int().positive(),
+});
+
+export type ModelCapabilities = z.infer<typeof ModelCapabilitiesSchema>;
+
+export const ModelPricingSchema = z.object({
+  promptPer1MUsd: z.number().nonnegative(),
+  completionPer1MUsd: z.number().nonnegative(),
+  isFreeTier: z.boolean().default(false),
+});
+
+export type ModelPricing = z.infer<typeof ModelPricingSchema>;
+
+export const ModelDescriptorSchema = z.object({
+  id: z.string().min(1),
+  provider: ModelProviderIdSchema,
+  label: z.string().min(1),
+  tier: z.enum(["flagship", "balanced", "fast", "local"]),
+  capabilities: ModelCapabilitiesSchema,
+  pricing: ModelPricingSchema,
+  available: z.boolean().default(true),
+  source: z.enum(["openrouter_live", "curated_default", "on_box"]).default("curated_default"),
+});
+
+export type ModelDescriptor = z.infer<typeof ModelDescriptorSchema>;
+
+export interface ModelRequirements {
+  requireTools?: boolean;
+  requireStructuredOutput?: boolean;
+  requireVision?: boolean;
+  requireReasoning?: boolean;
+  minContextWindow?: number;
+  maxPromptPer1MUsd?: number;
+}
+
+export interface RouteSelectionInput {
+  mode: RoutingMode;
+  preferredModelId?: string;
+  taskComplexity: "low" | "medium" | "high";
+  configuredProviders: ReadonlySet<ModelProviderId>;
+  requirements?: ModelRequirements;
+  catalog: readonly ModelDescriptor[];
+}
+
+export interface RouteSelectionResult {
+  primary: ModelDescriptor | null;
+  fallbacks: ModelDescriptor[];
+  rejectedCount: number;
+  reason: string;
+}
+
+export interface ProviderAdapter {
+  readonly provider: ModelProviderId;
+  readonly baseUrl: string;
+  testConnection: (apiKey: string) => Promise<{ ok: boolean; modelCount?: number; error?: string }>;
+  listModels?: (apiKey: string) => Promise<ModelDescriptor[]>;
+}
