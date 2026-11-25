@@ -1,35 +1,54 @@
 import { useEffect } from "react";
 import { Menu } from "lucide-react";
-import { useTYC } from "@/lib/store";
 import { useCrew } from "@/lib/crew-store";
+import { useIdeStore } from "@/lib/ide-store";
 import { useIntegrations } from "@/lib/integrations-store";
 import { useLibrary } from "@/lib/library-store";
+import { useTYC } from "@/lib/store";
 import { startWorkspaceSync } from "@/lib/workspace-sync";
-import { Sidebar } from "./Sidebar";
-import { ChatWindow } from "./ChatWindow";
-import { CommandPalette } from "./CommandPalette";
-import { SettingsDialog } from "./SettingsDialog";
 import { KnowledgeHub, ProjectsView, SitesView } from "./AppViews";
 import { BotsFloor } from "./BotsFloor";
+import { ChatWindow } from "./ChatWindow";
+import { CommandPalette } from "./CommandPalette";
 import { CrewRoom } from "./CrewRoom";
 import { GroupRoom } from "./GroupRoom";
-import { WebsitePreview } from "./WebsitePreview";
 import { LogoGlyph } from "./Logo";
+import { SettingsDialog } from "./SettingsDialog";
+import { Sidebar } from "./Sidebar";
+import { WebsitePreview } from "./WebsitePreview";
+import {
+  AgentsDirectoryView,
+  AnalyticsView,
+  DeploymentView,
+  GitHubPanelView,
+  MarketplaceView,
+  ModelsGatewayView,
+  SkillsExplorerView,
+  TestingView,
+} from "./ide/IdeFeatureViews";
+import { IdeWorkspace } from "./ide/IdeWorkspace";
+import { TopNav } from "./ide/TopNav";
 
 export function Workspace() {
   const view = useTYC((s) => s.view);
   const setSidebarOpen = useTYC((s) => s.setSidebarOpen);
   const previewOpen = useTYC((s) => s.previewOpen);
+  const branch = useIdeStore((s) => s.ideStatus?.branch);
 
   useEffect(() => {
     let stop = () => {};
     let cancel = false;
+    void useIdeStore.getState().loadStatus();
+    if (useIdeStore.getState().tree.length === 0) {
+      void useIdeStore.getState().loadTree();
+    }
     void (async () => {
       await Promise.all([
         useTYC.persist.rehydrate(),
         useCrew.persist.rehydrate(),
         useIntegrations.persist.rehydrate(),
         useLibrary.persist.rehydrate(),
+        useIdeStore.persist.rehydrate(),
       ]);
       if (cancel) return;
       stop = startWorkspaceSync();
@@ -40,37 +59,60 @@ export function Workspace() {
     };
   }, []);
 
+  const showLegacyPreviewDrawer = previewOpen && view !== "ide";
+
   return (
     <div className="flex h-dvh overflow-hidden bg-void text-ink">
       <Sidebar />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-3 lg:hidden">
-          <button
-            type="button"
-            className="grid size-10 place-items-center rounded-lg text-ink"
-            aria-label="Open menu"
-            onClick={() => setSidebarOpen(true)}
-          >
-            <Menu className="size-5" />
-          </button>
-          <LogoGlyph className="h-7 w-7" />
-          <div className="text-sm font-semibold">TYC AI</div>
+        {/* Mobile Header (< 1024px) */}
+        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-3 lg:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              className="grid size-10 shrink-0 place-items-center rounded-lg text-ink"
+              aria-label="Open menu"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu className="size-5" />
+            </button>
+            <LogoGlyph className="size-7 shrink-0" />
+            <div className="truncate text-sm font-semibold">NEXUS IDE</div>
+          </div>
+          {branch ? (
+            <span className="max-w-32 truncate rounded border border-line bg-void px-2 py-0.5 font-mono text-[10px] text-mist">
+              {branch}
+            </span>
+          ) : null}
         </div>
+
+        {/* Desktop IDE Top Bar */}
+        <TopNav />
+
+        {view === "ide" && <IdeWorkspace />}
         {view === "home" && <ChatWindow />}
-        {view === "knowledge" && <KnowledgeHub />}
+        {(view === "knowledge" || view === "memory") && <KnowledgeHub />}
         {view === "sites" && <SitesView />}
         {view === "bots" && <BotsFloor />}
         {view === "crew" && <CrewRoom />}
         {view === "group" && <GroupRoom />}
         {view === "projects" && <ProjectsView />}
+        {view === "agents" && <AgentsDirectoryView />}
+        {view === "marketplace" && <MarketplaceView />}
+        {view === "models" && <ModelsGatewayView />}
+        {view === "skills" && <SkillsExplorerView />}
+        {view === "github" && <GitHubPanelView />}
+        {view === "testing" && <TestingView />}
+        {view === "deployment" && <DeploymentView />}
+        {view === "analytics" && <AnalyticsView />}
       </div>
 
-      {previewOpen && (
+      {showLegacyPreviewDrawer && (
         <div className="hidden min-h-0 md:flex">
           <WebsitePreview />
         </div>
       )}
-      {previewOpen && (
+      {showLegacyPreviewDrawer && (
         <div className="fixed inset-0 z-40 flex flex-col bg-void md:hidden">
           <WebsitePreview />
         </div>

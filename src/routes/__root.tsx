@@ -4,7 +4,7 @@ import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { Toaster } from "sonner";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "TYC AI";
+const APP_NAME = "NEXUS IDE · TYC AI";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -12,7 +12,7 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: APP_NAME },
-      { name: "theme-color", content: "#050505" },
+      { name: "theme-color", content: "#070a11" },
       {
         name: "description",
         content: "TYC AI by Traya Yukti Core — specialist bots that research, build, write, and plan. Your Intelligence. Amplified.",

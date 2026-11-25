@@ -1,16 +1,17 @@
 @import "tailwindcss";
 
 @theme {
-  --color-void: #050505;
-  --color-panel: #0b0b0b;
-  --color-raised: #141414;
-  --color-hover: #1c1c1c;
-  --color-ink: #ececec;
-  --color-mist: #8f8f8f;
-  --color-dim: #6b6b6b;
-  --color-line: #222222;
-  --color-accent: #f4f4f5;
-  --color-accent-fg: #0a0a0a;
+  --color-void: #070a11;
+  --color-panel: #0c111c;
+  --color-raised: #131a29;
+  --color-hover: #1a2336;
+  --color-ink: #eef2f8;
+  --color-mist: #94a3b8;
+  --color-dim: #64748b;
+  --color-line: #1e273a;
+  --color-accent: #3b82f6;
+  --color-accent-fg: #f8fafc;
+  --color-violet: #8b5cf6;
   --color-ok: #22c55e;
   --color-danger: #ef4444;
   --color-amber: #eab308;
@@ -81,8 +82,22 @@
   width: 8px;
 }
 .custom-scroll::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.12);
+  background: rgb(148 163 184 / 0.18);
   border-radius: 99px;
+}
+
+/* Resizable IDE split handles */
+[data-separator] {
+  position: relative;
+  background: var(--color-line);
+  transition: background-color 150ms ease;
+}
+[data-separator][data-separator="hover"],
+[data-separator][data-separator="active"],
+[data-separator]:hover,
+[data-separator]:focus-visible {
+  background: var(--color-accent);
+  outline: none;
 }
 
 .chat-scroller {

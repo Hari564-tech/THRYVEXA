@@ -111,7 +111,30 @@ async function createPgliteSql(): Promise<Sql> {
   // data survives source edits (it resets on dev-server restart).
   globalRef.__pgliteInstance__ ??= (async () => {
     const { PGlite } = await import("@electric-sql/pglite");
+    let extraOpts: {
+      fsBundle?: Blob;
+      pgliteWasmModule?: WebAssembly.Module;
+      initdbWasmModule?: WebAssembly.Module;
+    } = {};
+    try {
+      const { existsSync, readFileSync } = await import("node:fs");
+      const { join } = await import("node:path");
+      const distDir = join(process.cwd(), "node_modules", "@electric-sql", "pglite", "dist");
+      const dataFile = join(distDir, "pglite.data");
+      const wasmFile = join(distDir, "pglite.wasm");
+      const initdbFile = join(distDir, "initdb.wasm");
+      if (existsSync(dataFile) && existsSync(wasmFile) && existsSync(initdbFile)) {
+        extraOpts = {
+          fsBundle: new Blob([readFileSync(dataFile)]),
+          pgliteWasmModule: await WebAssembly.compile(readFileSync(wasmFile)),
+          initdbWasmModule: await WebAssembly.compile(readFileSync(initdbFile)),
+        };
+      }
+    } catch {
+      /* fallback to default PGlite loader */
+    }
     const pg = new PGlite({
+      ...extraOpts,
       parsers: {
         [OID_INT8]: Number,
         [OID_DATE]: identity,

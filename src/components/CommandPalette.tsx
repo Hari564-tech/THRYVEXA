@@ -1,16 +1,24 @@
 import { Command } from "cmdk";
 import {
   AppWindow,
+  BarChart3,
+  Bot,
+  Code2,
+  Cpu,
   FolderKanban,
+  GitBranch,
   MessageSquarePlus,
   MessagesSquare,
+  Rocket,
   Search,
   Settings,
   Sparkles,
+  TestTube2,
   Users,
 } from "lucide-react";
 import { useEffect } from "react";
 import { SPECIALISTS } from "@/lib/bots";
+import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
 
 export function CommandPalette() {
@@ -65,6 +73,7 @@ export function CommandPalette() {
             heading="Commands"
             className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-dim"
           >
+            <Item icon={Code2} label="Open IDE Workspace" onSelect={() => { setView("ide"); setOpen(false); }} />
             <Item icon={MessageSquarePlus} label="New chat" onSelect={() => { newChat(); setOpen(false); }} />
             <Item
               icon={AppWindow}
@@ -77,9 +86,25 @@ export function CommandPalette() {
             />
             <Item icon={Users} label="Open the crew" onSelect={() => { setView("crew"); setOpen(false); }} />
             <Item icon={MessagesSquare} label="Group bots chat" onSelect={() => { setView("group"); setOpen(false); }} />
+            <Item icon={Bot} label="15 Autonomous Agents" onSelect={() => { setView("agents"); setOpen(false); }} />
+            <Item icon={Cpu} label="Model Gateway & BYOK" onSelect={() => { setView("models"); setOpen(false); }} />
+            <Item icon={GitBranch} label="Git & GitHub" onSelect={() => { setView("github"); setOpen(false); }} />
+            <Item icon={TestTube2} label="Testing & Acceptance" onSelect={() => { setView("testing"); setOpen(false); }} />
+            <Item icon={Rocket} label="Deployment Center" onSelect={() => { setView("deployment"); setOpen(false); }} />
+            <Item icon={BarChart3} label="Usage Analytics" onSelect={() => { setView("analytics"); setOpen(false); }} />
             <Item icon={FolderKanban} label="Projects" onSelect={() => { setView("projects"); setOpen(false); }} />
             <Item icon={Sparkles} label="TYC Bots" onSelect={() => { setView("bots"); setOpen(false); }} />
             <Item icon={Sparkles} label="Sites" onSelect={() => { setView("sites"); setOpen(false); }} />
+            <Item
+              icon={Code2}
+              label="Toggle Terminal / Bottom Panel"
+              onSelect={() => {
+                setView("ide");
+                const cur = useIdeStore.getState();
+                cur.setBottomPanelOpen(!cur.bottomPanelOpen);
+                setOpen(false);
+              }}
+            />
             <Item icon={Settings} label="Settings" onSelect={() => { setSettingsOpen(true); setOpen(false); }} />
           </Command.Group>
           <Command.Group

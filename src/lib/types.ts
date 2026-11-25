@@ -1,6 +1,26 @@
 export type Mode = "chat" | "think" | "code" | "creative" | "study" | "startup" | "agent" | "build";
 
-export type AppView = "home" | "sites" | "bots" | "crew" | "group" | "knowledge" | "projects";
+export const APP_VIEWS = [
+  "ide",
+  "home",
+  "sites",
+  "bots",
+  "crew",
+  "group",
+  "knowledge",
+  "projects",
+  "agents",
+  "marketplace",
+  "models",
+  "skills",
+  "memory",
+  "github",
+  "testing",
+  "deployment",
+  "analytics",
+] as const;
+
+export type AppView = (typeof APP_VIEWS)[number];
 
 export type ToolFlags = {
   web: boolean;

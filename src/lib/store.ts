@@ -4,7 +4,7 @@ import { findBot, isBotId, type BotId } from "./bots";
 import { ALLOWED_MODEL_IDS, DEFAULT_MODEL } from "./models";
 import { extractHtml, siteTitleFrom } from "./parse-site";
 import { SEED_CONVERSATIONS, SEED_SITES } from "./sample-data";
-import type { AppView, Conversation, Message, Mode, SavedSite, ToolFlags } from "./types";
+import { APP_VIEWS, type AppView, type Conversation, type Message, type Mode, type SavedSite, type ToolFlags } from "./types";
 import { uid } from "./utils";
 
 type TYCState = {
@@ -74,8 +74,8 @@ function sanitizeConversations(conversations: Conversation[]) {
 export const useTYC = create<TYCState>()(
   persist(
     (set, get) => ({
-      view: "home",
-      mode: "chat",
+      view: "ide",
+      mode: "agent",
       model: DEFAULT_MODEL,
       tools: { web: false, think: false, build: false },
       conversations: SEED_CONVERSATIONS,
@@ -453,8 +453,8 @@ export const useTYC = create<TYCState>()(
         );
         state.sites = (state.sites ?? []).filter((s) => s && s.id !== "s_aether");
         if (!isBotId(state.activeBot)) state.activeBot = "core";
-        if (!["home", "sites", "bots", "crew", "group", "knowledge", "projects"].includes(state.view)) {
-          state.view = "home";
+        if (!APP_VIEWS.includes(state.view)) {
+          state.view = "ide";
         }
         if (state.model && !ALLOWED_MODEL_IDS.has(state.model)) {
           state.model = DEFAULT_MODEL;

@@ -2,6 +2,12 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 2 — Premium IDE UI Shell, Monaco Editor & Workspace APIs
+- **Added**: `@monaco-editor/react` and `monaco-editor` with local bundled Vite web workers and custom `nexus-navy` dark theme plus side-by-side inline diff view and revert controls.
+- **Added**: Read-only path-guarded workspace APIs (`/api/ide-files` tree/read/search, `/api/ide-status` git branch/HEAD/dirty count/skills/provider readiness) backed by `src/modules/file-system/workspace-reader.server.ts`.
+- **Added**: Resizable desktop IDE panels (`react-resizable-panels` v4) and zero-overflow responsive mobile tabbed workspace (`TopNav`, `ExplorerPane`, `MonacoPane`, `BottomPanel`, `RightIntelligencePanel`, `IdeFeatureViews`) with persisted layout preferences in `src/lib/ide-store.ts`.
+- **Fixed**: Supplied `fsBundle`, `pgliteWasmModule`, and `initdbWasmModule` in `src/lib/db.ts` so embedded PGLite boots cleanly inside Nitro (`vite preview` / serverless) bundles.
+
 ### Milestone 1 — Target Architecture, Schemas & Security Foundations
 - **Added**: Canonical Zod + TypeScript domain contracts in `src/modules/shared/contracts.ts`.
 - **Added**: Secret redaction (`redactSecrets`, `redactUnknown`, `maskApiKey`), path traversal + symlink containment (`resolveSafeWorkspacePath`, `isProtectedWorkspacePath`), and tiered shell command classifier (`classifyCommand`) under `src/modules/security/`.

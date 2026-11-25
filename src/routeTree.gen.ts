@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
+import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
+import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 
@@ -30,6 +32,16 @@ const ApiHealthRoute = ApiHealthRouteImport.update({
   path: '/api/health',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiIdeFilesRoute = ApiIdeFilesRouteImport.update({
+  id: '/api/ide-files',
+  path: '/api/ide-files',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiIdeStatusRoute = ApiIdeStatusRouteImport.update({
+  id: '/api/ide-status',
+  path: '/api/ide-status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiIntegrationsRoute = ApiIntegrationsRouteImport.update({
   id: '/api/integrations',
   path: '/api/integrations',
@@ -45,6 +57,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ide-files': typeof ApiIdeFilesRoute
+  '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
 }
@@ -52,6 +66,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ide-files': typeof ApiIdeFilesRoute
+  '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
 }
@@ -60,20 +76,37 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
+  '/api/ide-files': typeof ApiIdeFilesRoute
+  '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
-    '/' | '/api/chat' | '/api/health' | '/api/integrations' | '/api/workspace'
+    | '/'
+    | '/api/chat'
+    | '/api/health'
+    | '/api/ide-files'
+    | '/api/ide-status'
+    | '/api/integrations'
+    | '/api/workspace'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/chat' | '/api/health' | '/api/integrations' | '/api/workspace'
+  to:
+    | '/'
+    | '/api/chat'
+    | '/api/health'
+    | '/api/ide-files'
+    | '/api/ide-status'
+    | '/api/integrations'
+    | '/api/workspace'
   id:
     | '__root__'
     | '/'
     | '/api/chat'
     | '/api/health'
+    | '/api/ide-files'
+    | '/api/ide-status'
     | '/api/integrations'
     | '/api/workspace'
   fileRoutesById: FileRoutesById
@@ -82,6 +115,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiHealthRoute: typeof ApiHealthRoute
+  ApiIdeFilesRoute: typeof ApiIdeFilesRoute
+  ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
 }
@@ -109,6 +144,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/ide-files': {
+      id: '/api/ide-files'
+      path: '/api/ide-files'
+      fullPath: '/api/ide-files'
+      preLoaderRoute: typeof ApiIdeFilesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ide-status': {
+      id: '/api/ide-status'
+      path: '/api/ide-status'
+      fullPath: '/api/ide-status'
+      preLoaderRoute: typeof ApiIdeStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/integrations': {
       id: '/api/integrations'
       path: '/api/integrations'
@@ -130,6 +179,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiChatRoute: ApiChatRoute,
   ApiHealthRoute: ApiHealthRoute,
+  ApiIdeFilesRoute: ApiIdeFilesRoute,
+  ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
 }
