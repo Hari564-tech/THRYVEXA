@@ -1,8 +1,47 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { RoutingMode } from "@/modules/model-gateway/types";
-import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "@/modules/file-system/workspace-reader.server";
+import { DEFAULT_MODEL_CATALOG } from "../modules/model-gateway/registry.ts";
+import type { ModelDescriptor, RoutingMode } from "../modules/model-gateway/types.ts";
+import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "../modules/file-system/workspace-reader.server.ts";
 import { uid } from "./utils.ts";
+
+const BYOK_SESSION_KEY = "nexus-openrouter-byok-session";
+let memoryByokKey: string | null = null;
+
+export function getOpenRouterByokKey(): string | null {
+  if (memoryByokKey) return memoryByokKey;
+  if (typeof window === "undefined") return null;
+  try {
+    const v = window.sessionStorage.getItem(BYOK_SESSION_KEY)?.trim();
+    if (v) {
+      memoryByokKey = v;
+      return v;
+    }
+  } catch {
+    /* sessionStorage unavailable */
+  }
+  return null;
+}
+
+export function storeOpenRouterByokKey(rawKey: string | null): string | null {
+  const clean = rawKey?.trim() || null;
+  memoryByokKey = clean;
+  if (typeof window !== "undefined") {
+    try {
+      if (clean) window.sessionStorage.setItem(BYOK_SESSION_KEY, clean);
+      else window.sessionStorage.removeItem(BYOK_SESSION_KEY);
+    } catch {
+      /* sessionStorage unavailable */
+    }
+  }
+  return clean;
+}
+
+function clientMaskKey(raw: string): string {
+  const t = raw.trim();
+  if (t.length <= 8) return "****";
+  return `${t.slice(0, 6)}...${t.slice(-4)}`;
+}
 
 export type BottomTab = "terminal" | "output" | "problems" | "tests" | "build" | "network";
 export type RightTab = "intelligence" | "preview";
@@ -103,6 +142,19 @@ interface IdeState {
   cursor: { line: number; column: number };
   revealTarget: { path: string; line: number; column: number; nonce: number } | null;
   ideStatus: IdeStatusSnapshot | null;
+  byokKeyMasked: string | null;
+  byokStatus: {
+    ok: boolean;
+    label?: string;
+    isFreeTier?: boolean;
+    limitRemainingUsd?: number | null;
+    error?: string;
+    testedAt: number;
+  } | null;
+  byokTesting: boolean;
+  liveModels: ModelDescriptor[];
+  liveModelsSynced: boolean;
+  liveModelsLoading: boolean;
   diagnostics: IdeDiagnostic[];
   logs: IdeLogLine[];
   previewUrl: string;
@@ -128,6 +180,9 @@ interface IdeState {
   clearLogs: (channel?: IdeLogLine["channel"]) => void;
 
   loadStatus: () => Promise<void>;
+  testAndSaveByokKey: (rawKey: string) => Promise<boolean>;
+  clearByokKey: () => Promise<void>;
+  syncOpenRouterModels: () => Promise<void>;
   loadTree: () => Promise<void>;
   searchFiles: (query: string) => Promise<void>;
   openFile: (path: string, line?: number, column?: number) => Promise<void>;
@@ -186,6 +241,12 @@ export const useIdeStore = create<IdeState>()(
       cursor: { line: 1, column: 1 },
       revealTarget: null,
       ideStatus: null,
+      byokKeyMasked: getOpenRouterByokKey() ? clientMaskKey(getOpenRouterByokKey()!) : null,
+      byokStatus: null,
+      byokTesting: false,
+      liveModels: [...DEFAULT_MODEL_CATALOG],
+      liveModelsSynced: false,
+      liveModelsLoading: false,
       diagnostics: [],
       logs: DEFAULT_LOGS,
       previewUrl: "",
@@ -224,7 +285,10 @@ export const useIdeStore = create<IdeState>()(
       loadStatus: async () => {
         const started = performance.now();
         try {
-          const res = await fetch("/api/ide-status");
+          const byok = getOpenRouterByokKey();
+          const res = await fetch("/api/ide-status", {
+            headers: byok ? { "x-openrouter-key": byok } : undefined,
+          });
           const elapsed = Math.round(performance.now() - started);
           get().appendLog({
             channel: "network",
@@ -242,6 +306,94 @@ export const useIdeStore = create<IdeState>()(
             level: "error",
             text: `GET /api/ide-status failed: ${err instanceof Error ? err.message : "Network error"}`,
           });
+        }
+      },
+
+      testAndSaveByokKey: async (rawKey) => {
+        const clean = rawKey.trim();
+        if (!clean) return false;
+        set({ byokTesting: true });
+        try {
+          const res = await fetch("/api/gateway/openrouter", {
+            method: "POST",
+            headers: { "content-type": "application/json", "x-openrouter-key": clean },
+            body: JSON.stringify({ action: "test_key", apiKey: clean }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            maskedKey?: string;
+            label?: string;
+            isFreeTier?: boolean;
+            limitRemainingUsd?: number | null;
+            error?: string;
+          };
+          if (!res.ok || !data.ok) {
+            set({
+              byokTesting: false,
+              byokStatus: {
+                ok: false,
+                error: data.error || "Key validation failed.",
+                testedAt: Date.now(),
+              },
+            });
+            return false;
+          }
+          storeOpenRouterByokKey(clean);
+          set({
+            byokTesting: false,
+            byokKeyMasked: data.maskedKey || clientMaskKey(clean),
+            byokStatus: {
+              ok: true,
+              label: data.label,
+              isFreeTier: data.isFreeTier,
+              limitRemainingUsd: data.limitRemainingUsd,
+              testedAt: Date.now(),
+            },
+          });
+          await Promise.all([get().loadStatus(), get().syncOpenRouterModels()]);
+          return true;
+        } catch (err) {
+          set({
+            byokTesting: false,
+            byokStatus: {
+              ok: false,
+              error: err instanceof Error ? err.message : "Failed to verify key.",
+              testedAt: Date.now(),
+            },
+          });
+          return false;
+        }
+      },
+
+      clearByokKey: async () => {
+        storeOpenRouterByokKey(null);
+        set({ byokKeyMasked: null, byokStatus: null });
+        await get().loadStatus();
+      },
+
+      syncOpenRouterModels: async () => {
+        set({ liveModelsLoading: true });
+        try {
+          const byok = getOpenRouterByokKey();
+          const res = await fetch("/api/gateway/openrouter?limit=120", {
+            headers: byok ? { "x-openrouter-key": byok } : undefined,
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            models?: ModelDescriptor[];
+            liveSynced?: boolean;
+          };
+          if (res.ok && data.ok && Array.isArray(data.models)) {
+            set({
+              liveModels: data.models,
+              liveModelsSynced: Boolean(data.liveSynced),
+              liveModelsLoading: false,
+            });
+            return;
+          }
+          set({ liveModelsLoading: false });
+        } catch {
+          set({ liveModelsLoading: false });
         }
       },
 

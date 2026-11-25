@@ -216,14 +216,106 @@ export function ModelsGatewayView() {
   const routingMode = useIdeStore((s) => s.routingMode);
   const setRoutingMode = useIdeStore((s) => s.setRoutingMode);
   const ideStatus = useIdeStore((s) => s.ideStatus);
+  const byokKeyMasked = useIdeStore((s) => s.byokKeyMasked);
+  const byokStatus = useIdeStore((s) => s.byokStatus);
+  const byokTesting = useIdeStore((s) => s.byokTesting);
+  const testAndSaveByokKey = useIdeStore((s) => s.testAndSaveByokKey);
+  const clearByokKey = useIdeStore((s) => s.clearByokKey);
+  const liveModels = useIdeStore((s) => s.liveModels);
+  const liveModelsSynced = useIdeStore((s) => s.liveModelsSynced);
+  const liveModelsLoading = useIdeStore((s) => s.liveModelsLoading);
+  const syncOpenRouterModels = useIdeStore((s) => s.syncOpenRouterModels);
   const model = useTYC((s) => s.model);
   const setModel = useTYC((s) => s.setModel);
 
+  const [keyInput, setKeyInput] = useState("");
+  const [filterQ, setFilterQ] = useState("");
+  const [capFilter, setCapFilter] = useState<"all" | "free" | "tools" | "reasoning">("all");
+
+  const catalog = liveModels.length > 0 ? liveModels : DEFAULT_MODEL_CATALOG;
+  const filteredModels = catalog.filter((m) => {
+    if (capFilter === "free" && !m.pricing.isFreeTier) return false;
+    if (capFilter === "tools" && !m.capabilities.toolCalling) return false;
+    if (capFilter === "reasoning" && !m.capabilities.reasoning) return false;
+    if (filterQ.trim()) {
+      const q = filterQ.trim().toLowerCase();
+      return m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q) || m.provider.includes(q);
+    }
+    return true;
+  });
+
+  const handleSaveKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!keyInput.trim()) return;
+    const ok = await testAndSaveByokKey(keyInput);
+    if (ok) setKeyInput("");
+  };
+
   return (
     <ViewFrame
-      title="Model Gateway & BYOK Capabilities"
-      subtitle="Provider-independent adapter registry. Live OpenRouter BYOK key entry and remote model sync land in Milestone 4."
+      title="OpenRouter BYOK & Model Gateway"
+      subtitle="Session-only BYOK credentials (never persisted to disk/database), live OpenRouter /api/v1/models catalog, capability filtering, and multi-provider fallback routing."
     >
+      <div className="rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-ink">OpenRouter BYOK Key Vault (Session-Only)</h2>
+            <p className="text-xs text-mist">
+              Stored exclusively in browser session memory and sent via `x-openrouter-key`. Zero plaintext storage in SQL or localStorage.
+            </p>
+          </div>
+          {byokKeyMasked ? (
+            <span className="rounded border border-ok/40 bg-ok/10 px-2 py-0.5 font-mono text-[11px] text-ok">
+              Active BYOK: {byokKeyMasked}
+            </span>
+          ) : (
+            <span className="rounded border border-line bg-void px-2 py-0.5 font-mono text-[11px] text-mist">
+              Using server Groq/Gemini keys
+            </span>
+          )}
+        </div>
+
+        <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => void handleSaveKey(e)}>
+          <input
+            type="password"
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            placeholder="sk-or-v1-... (Enter OpenRouter API key)"
+            autoComplete="off"
+            className="h-9 flex-1 rounded-lg border border-line bg-void px-3 font-mono text-xs text-ink outline-none placeholder:text-dim focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={byokTesting || !keyInput.trim()}
+            className="h-9 shrink-0 rounded-lg bg-accent px-4 text-xs font-medium text-accent-fg disabled:opacity-40"
+          >
+            {byokTesting ? "Verifying..." : "Test & Enable Key"}
+          </button>
+          {byokKeyMasked ? (
+            <button
+              type="button"
+              onClick={() => void clearByokKey()}
+              className="h-9 shrink-0 rounded-lg border border-line bg-void px-3 text-xs text-mist hover:bg-raised hover:text-danger"
+            >
+              Clear Session Key
+            </button>
+          ) : null}
+        </form>
+
+        {byokStatus ? (
+          <div
+            className={cn(
+              "mt-2.5 rounded-lg border px-3 py-2 text-xs",
+              byokStatus.ok ? "border-ok/30 bg-ok/5 text-ok" : "border-danger/40 bg-danger/10 text-danger",
+            )}
+          >
+            {byokStatus.ok
+              ? `Verified (${byokStatus.label ?? "OpenRouter"}) · ${byokStatus.isFreeTier ? "Free Tier" : "Credit Account"}${byokStatus.limitRemainingUsd != null ? ` · $${byokStatus.limitRemainingUsd.toFixed(2)} remaining` : ""}`
+              : byokStatus.error || "Key check failed."}
+          </div>
+        ) : null}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {ROUTING_MODES.map((m) => (
           <button
@@ -243,7 +335,7 @@ export function ModelsGatewayView() {
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(ideStatus?.llm?.providers ?? []).map((p) => (
           <div key={p.id} className="rounded-xl border border-line bg-panel p-4">
             <div className="flex items-center justify-between">
@@ -262,53 +354,93 @@ export function ModelsGatewayView() {
         ))}
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-line bg-panel">
-        <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-line bg-void text-[11px] text-dim uppercase">
-              <th className="px-4 py-2.5">Model</th>
-              <th className="px-4 py-2.5">Provider</th>
-              <th className="px-4 py-2.5">Context</th>
-              <th className="px-4 py-2.5">Capabilities</th>
-              <th className="px-4 py-2.5">Catalog $/1M (In / Out)</th>
-              <th className="px-4 py-2.5">Select</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line">
-            {DEFAULT_MODEL_CATALOG.map((m) => (
-              <tr key={m.id} className="hover:bg-raised/40">
-                <td className="px-4 py-2.5 font-mono text-ink">{m.id}</td>
-                <td className="px-4 py-2.5 text-mist uppercase">{m.provider}</td>
-                <td className="px-4 py-2.5 font-mono text-mist">{formatCompact(m.capabilities.contextWindow)}</td>
-                <td className="px-4 py-2.5 font-mono text-[11px] text-mist">
-                  {[
-                    m.capabilities.toolCalling ? "tools" : null,
-                    m.capabilities.structuredOutput ? "json" : null,
-                    m.capabilities.vision ? "vision" : null,
-                    m.capabilities.reasoning ? "reason" : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ") || "text"}
-                </td>
-                <td className="px-4 py-2.5 font-mono text-mist">
-                  ${m.pricing.promptPer1MUsd.toFixed(2)} / ${m.pricing.completionPer1MUsd.toFixed(2)}
-                </td>
-                <td className="px-4 py-2.5">
-                  <button
-                    type="button"
-                    onClick={() => setModel(m.id)}
-                    className={cn(
-                      "rounded px-2 py-1 text-[11px]",
-                      model === m.id ? "bg-accent text-accent-fg" : "bg-void text-mist hover:text-ink",
-                    )}
-                  >
-                    {model === m.id ? "Selected" : "Use"}
-                  </button>
-                </td>
-              </tr>
+      <div className="space-y-3 rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(["all", "free", "tools", "reasoning"] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setCapFilter(f)}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-xs capitalize",
+                  capFilter === f
+                    ? "border-accent bg-accent/10 text-ink"
+                    : "border-line bg-void text-mist hover:text-ink",
+                )}
+              >
+                {f === "free" ? "Free Tier ($0)" : f}
+              </button>
             ))}
-          </tbody>
-        </table>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              value={filterQ}
+              onChange={(e) => setFilterQ(e.target.value)}
+              placeholder="Filter models..."
+              className="h-8 w-48 rounded-md border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+            />
+            <button
+              type="button"
+              onClick={() => void syncOpenRouterModels()}
+              disabled={liveModelsLoading}
+              className="h-8 rounded-md border border-line bg-void px-3 text-xs font-medium text-ink hover:bg-raised disabled:opacity-50"
+            >
+              {liveModelsLoading ? "Syncing..." : liveModelsSynced ? "Re-sync OpenRouter" : "Sync OpenRouter /models"}
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto rounded-lg border border-line bg-void">
+          <table className="w-full min-w-[640px] border-collapse text-left text-xs">
+            <thead>
+              <tr className="border-b border-line bg-panel text-[11px] text-dim uppercase">
+                <th className="px-4 py-2.5">Model</th>
+                <th className="px-4 py-2.5">Provider</th>
+                <th className="px-4 py-2.5">Context</th>
+                <th className="px-4 py-2.5">Capabilities</th>
+                <th className="px-4 py-2.5">Catalog $/1M (In / Out)</th>
+                <th className="px-4 py-2.5">Select</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {filteredModels.slice(0, 60).map((m) => (
+                <tr key={m.id} className="hover:bg-raised/40">
+                  <td className="px-4 py-2.5 font-mono text-ink">{m.id}</td>
+                  <td className="px-4 py-2.5 text-mist uppercase">{m.provider}</td>
+                  <td className="px-4 py-2.5 font-mono text-mist">{formatCompact(m.capabilities.contextWindow)}</td>
+                  <td className="px-4 py-2.5 font-mono text-[11px] text-mist">
+                    {[
+                      m.capabilities.toolCalling ? "tools" : null,
+                      m.capabilities.structuredOutput ? "json" : null,
+                      m.capabilities.vision ? "vision" : null,
+                      m.capabilities.reasoning ? "reason" : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ") || "text"}
+                  </td>
+                  <td className="px-4 py-2.5 font-mono text-mist">
+                    {m.pricing.isFreeTier
+                      ? "Free"
+                      : `$${m.pricing.promptPer1MUsd.toFixed(2)} / $${m.pricing.completionPer1MUsd.toFixed(2)}`}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setModel(m.id)}
+                      className={cn(
+                        "rounded px-2 py-1 text-[11px]",
+                        model === m.id ? "bg-accent text-accent-fg" : "bg-panel text-mist hover:text-ink",
+                      )}
+                    >
+                      {model === m.id ? "Selected" : "Use"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </ViewFrame>
   );

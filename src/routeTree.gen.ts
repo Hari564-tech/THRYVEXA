@@ -19,6 +19,7 @@ import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -71,6 +72,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
+  id: '/api/gateway/openrouter',
+  path: '/api/gateway/openrouter',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiProjectsIdRoute = ApiProjectsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRoutesByTo {
@@ -101,6 +108,7 @@ export interface FileRoutesByTo {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRoutesById {
@@ -115,6 +123,7 @@ export interface FileRoutesById {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRouteTypes {
@@ -130,6 +139,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/gateway/openrouter'
     | '/api/projects/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -143,6 +153,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/gateway/openrouter'
     | '/api/projects/$id'
   id:
     | '__root__'
@@ -156,6 +167,7 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/workspace'
     | '/api/auth/$'
+    | '/api/gateway/openrouter'
     | '/api/projects/$id'
   fileRoutesById: FileRoutesById
 }
@@ -170,6 +182,7 @@ export interface RootRouteChildren {
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -244,6 +257,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/gateway/openrouter': {
+      id: '/api/gateway/openrouter'
+      path: '/api/gateway/openrouter'
+      fullPath: '/api/gateway/openrouter'
+      preLoaderRoute: typeof ApiGatewayOpenrouterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/projects/$id': {
       id: '/api/projects/$id'
       path: '/$id'
@@ -277,6 +297,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

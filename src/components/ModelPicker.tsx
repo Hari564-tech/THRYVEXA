@@ -56,6 +56,9 @@ export function ModelPicker() {
                 <span className="flex items-center gap-2">
                   <span className="text-sm font-medium">{m.name}</span>
                   {m.thinking ? <span className="text-[10px] tracking-wide text-mist uppercase">Think</span> : null}
+                  {m.requiresByok ? (
+                    <span className="rounded bg-void px-1 py-0.5 font-mono text-[9px] text-accent uppercase">BYOK</span>
+                  ) : null}
                 </span>
                 <span className="block text-xs text-mist">
                   {m.vendor} · {m.blurb}

@@ -4,6 +4,7 @@ export type ModelOption = {
   vendor: string;
   blurb: string;
   thinking: boolean;
+  requiresByok?: boolean;
 };
 
 export const DEFAULT_MODEL = "groq-gpt-120b";
@@ -31,6 +32,38 @@ export const MODELS: ModelOption[] = [
     thinking: true,
   },
   {
+    id: "openrouter/auto",
+    name: "OpenRouter Auto",
+    vendor: "OpenRouter BYOK",
+    blurb: "Intelligent multi-provider router via OpenRouter API",
+    thinking: true,
+    requiresByok: true,
+  },
+  {
+    id: "anthropic/claude-sonnet-4",
+    name: "Claude Sonnet 4",
+    vendor: "OpenRouter BYOK",
+    blurb: "Flagship coding & architecture model via OpenRouter",
+    thinking: true,
+    requiresByok: true,
+  },
+  {
+    id: "deepseek/deepseek-chat",
+    name: "DeepSeek V3",
+    vendor: "OpenRouter BYOK",
+    blurb: "Cost-efficient reasoning & code generation via OpenRouter",
+    thinking: false,
+    requiresByok: true,
+  },
+  {
+    id: "qwen/qwen-2.5-coder-32b-instruct:free",
+    name: "Qwen Coder Free",
+    vendor: "OpenRouter BYOK",
+    blurb: "Zero-cost coding model via OpenRouter free tier",
+    thinking: false,
+    requiresByok: true,
+  },
+  {
     id: "tyc-local",
     name: "TYC Local",
     vendor: "On-box",
@@ -40,8 +73,21 @@ export const MODELS: ModelOption[] = [
 ];
 
 export function findModel(id: string): ModelOption {
-  if (id === "grok-4.5") return MODELS[0];
-  return MODELS.find((m) => m.id === id) ?? MODELS[0];
+  const clean = (id || "").trim();
+  if (clean === "grok-4.5") return MODELS[0];
+  const exact = MODELS.find((m) => m.id === clean);
+  if (exact) return exact;
+  if (clean.includes("/")) {
+    return {
+      id: clean,
+      name: clean.split("/").pop() ?? clean,
+      vendor: "OpenRouter BYOK",
+      blurb: "Custom OpenRouter model",
+      thinking: false,
+      requiresByok: true,
+    };
+  }
+  return MODELS[0];
 }
 
 export const ALLOWED_MODEL_IDS = new Set(MODELS.map((m) => m.id));

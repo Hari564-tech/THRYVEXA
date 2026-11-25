@@ -1,28 +1,65 @@
 import { env } from "@/lib/env.server";
+import { buildOpenRouterHeaders } from "@/modules/model-gateway/openrouter.server";
+import { OPENROUTER_API_BASE, type RoutingMode } from "@/modules/model-gateway/types";
 
-export type LlmProviderName = "groq" | "gemini";
+export type LlmProviderName = "openrouter" | "groq" | "gemini";
 
 export type LlmRoute = {
   provider: LlmProviderName;
   url: string;
   apiKey: string;
   model: string;
+  headers?: Record<string, string>;
 };
+
+export interface ResolveLlmOptions {
+  openrouterKey?: string;
+  routingMode?: RoutingMode;
+}
 
 function key(name: string) {
   return env(name) ?? "";
 }
 
-/**
- * Cloud LLM Routing: Groq (Primary) & Gemini (Secondary/Multimodal).
- * XAI is completely disabled per project configuration ("DONT USE XAI").
- * Keys stay on the server. Never return them to the client.
- */
-export function resolveLlm(requestedModel: string): LlmRoute | null {
-  const modelId = (requestedModel || "").trim().toLowerCase();
+function isOpenRouterModelSlug(modelId: string) {
+  return (
+    modelId.startsWith("openrouter/") ||
+    modelId.includes("/") ||
+    modelId.endsWith(":free")
+  );
+}
 
+/**
+ * Cloud LLM Routing: OpenRouter BYOK (user key / session) + Groq (Primary) + Gemini (Secondary).
+ * XAI is completely disabled per project configuration ("DONT USE XAI").
+ * Keys stay ephemeral/server-side and are never persisted in DB or returned to clients.
+ */
+export function resolveLlm(requestedModel: string, options?: ResolveLlmOptions): LlmRoute | null {
+  const rawModel = (requestedModel || "").trim();
+  const modelId = rawModel.toLowerCase();
+
+  const openrouter = options?.openrouterKey?.trim() || key("OPENROUTER_API_KEY");
   const groq = key("GROQ_API_KEY");
   const gemini = key("GEMINI_API_KEY");
+
+  // Explicit OpenRouter model slug or budget/smart preference when BYOK OpenRouter key is configured
+  if (openrouter && (isOpenRouterModelSlug(rawModel) || options?.routingMode === "budget")) {
+    const targetSlug = isOpenRouterModelSlug(rawModel)
+      ? rawModel
+      : options?.routingMode === "budget"
+        ? "qwen/qwen-2.5-coder-32b-instruct:free"
+        : "openrouter/auto";
+    return {
+      provider: "openrouter",
+      url: `${OPENROUTER_API_BASE}/chat/completions`,
+      apiKey: openrouter,
+      model: targetSlug,
+      headers: {
+        "Content-Type": "application/json",
+        ...buildOpenRouterHeaders(openrouter),
+      },
+    };
+  }
 
   // If Gemini model is explicitly requested
   if (modelId.includes("gemini") && gemini) {
@@ -64,6 +101,20 @@ export function resolveLlm(requestedModel: string): LlmRoute | null {
     };
   }
 
+  // Fallback to OpenRouter Auto if only BYOK key is supplied
+  if (openrouter) {
+    return {
+      provider: "openrouter",
+      url: `${OPENROUTER_API_BASE}/chat/completions`,
+      apiKey: openrouter,
+      model: "openrouter/auto",
+      headers: {
+        "Content-Type": "application/json",
+        ...buildOpenRouterHeaders(openrouter),
+      },
+    };
+  }
+
   return null;
 }
 
@@ -88,18 +139,35 @@ export function isQuotaError(status: number, detail: string) {
   return status === 402 || status === 429 || /credit|quota|subscription|billing|insufficient/i.test(detail);
 }
 
-export function llmStatus() {
+export function llmStatus(hasByokOpenRouter = false) {
+  const openrouter = hasByokOpenRouter || Boolean(key("OPENROUTER_API_KEY"));
   const groq = Boolean(key("GROQ_API_KEY"));
   const gemini = Boolean(key("GEMINI_API_KEY"));
-  const route = resolveLlm("groq-gpt-120b");
+  const route = resolveLlm("groq-gpt-120b", {
+    openrouterKey: openrouter ? "configured" : undefined,
+  });
   const down = cloudUnavailable();
   return {
     ai: Boolean(route),
     provider: down ? "local" : (route?.provider ?? "none"),
     model: down ? "tyc-local" : (route?.model ?? null),
     cloud: route && !down ? "ready" : "local",
-    note: down ? cloudDownReason : route ? "Cloud model is available." : "Cloud model is not configured. Local core is answering.",
+    note: down
+      ? cloudDownReason
+      : route
+        ? "Cloud model gateway is ready."
+        : "No cloud key configured. Local heuristic core is answering.",
     providers: [
+      {
+        id: "openrouter" as const,
+        label: "OpenRouter (BYOK)",
+        configured: openrouter,
+        active: route?.provider === "openrouter",
+        required: false,
+        note: openrouter
+          ? "OpenRouter BYOK key active for /api/v1/models & multi-model routing."
+          : "Enter your session-only OpenRouter key below to unlock 200+ cloud & free models.",
+      },
       {
         id: "groq" as const,
         label: "Groq (LPU)",

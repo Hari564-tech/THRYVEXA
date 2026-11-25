@@ -3,10 +3,14 @@ import { findBot, isBotId } from "@/lib/bots";
 import { answerLocally, isSocial, type CortexInput } from "@/lib/cortex";
 import { findModel } from "@/lib/models";
 import type { Mode, ToolFlags } from "@/lib/types";
+import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { RoutingModeSchema } from "@/modules/model-gateway/types";
+import { redactSecrets } from "@/modules/security/redact";
 
 type Incoming = {
   messages?: { role: "user" | "assistant"; content: string }[];
   mode?: Mode;
+  routingMode?: string;
   tools?: ToolFlags;
   model?: string;
   botId?: string;
@@ -174,7 +178,11 @@ export const Route = createFileRoute("/api/chat")({
         const mode = body.mode ?? "chat";
         const tools = body.tools ?? { web: false, think: false, build: false };
         const bot = findBot(isBotId(body.botId) ? body.botId : "core");
-        const picked = findModel(body.model ?? "");
+        const requestedModel = (body.model ?? "").trim();
+        const picked = findModel(requestedModel);
+        const parsedRouting = RoutingModeSchema.safeParse(body.routingMode ?? "smart");
+        const routingMode = parsedRouting.success ? parsedRouting.data : "smart";
+        const openrouterKey = extractOpenRouterByokKey(request);
         const question = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
         const localInput: CortexInput = {
           messages,
@@ -188,14 +196,14 @@ export const Route = createFileRoute("/api/chat")({
           "@/lib/llm.server"
         );
         const { allowChat, knowledgeForPrompt, recordUsage } = await import("@/lib/workspace.server");
-        const forceLocal = picked.id === "tyc-local" || isSocial(question) || cloudUnavailable();
+        const forceLocal = requestedModel === "tyc-local" || isSocial(question) || cloudUnavailable();
         if (!allowChat(request, forceLocal ? 60 : 20)) {
           return Response.json({ error: "TYC is rate-limited right now. Wait a moment and try again." }, { status: 429 });
         }
         if (forceLocal) {
           return localResponse(localInput, isSocial(question) ? "Here" : "Local core");
         }
-        const route = resolveLlm(picked.id);
+        const route = resolveLlm(requestedModel || picked.id, { openrouterKey, routingMode });
         if (!route) {
           return localResponse(localInput, "Local core");
         }
@@ -256,7 +264,7 @@ export const Route = createFileRoute("/api/chat")({
             try {
               const res = await fetch(route.url, {
                 method: "POST",
-                headers: {
+                headers: route.headers ?? {
                   "Content-Type": "application/json",
                   Authorization: `Bearer ${route.apiKey}`,
                 },
@@ -264,11 +272,11 @@ export const Route = createFileRoute("/api/chat")({
                 signal: upstreamAbort.signal,
               });
               if (!res.ok) {
-                let detail = `TYC core returned ${res.status}.`;
+                let detail = `Model gateway returned ${res.status}.`;
                 try {
                   const errBody = (await res.json()) as { error?: { message?: string } | string };
                   const msg = typeof errBody.error === "string" ? errBody.error : errBody.error?.message;
-                  if (msg) detail = msg;
+                  if (msg) detail = redactSecrets(msg);
                 } catch {
                   /* ignore */
                 }

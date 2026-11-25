@@ -1,3 +1,4 @@
+import { getOpenRouterByokKey, useIdeStore } from "./ide-store";
 import type { Mode, ToolFlags } from "./types";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
@@ -22,12 +23,18 @@ export async function streamChat(opts: {
   onStatus?: (phase: string) => void;
   signal?: AbortSignal;
 }): Promise<{ text: string; tokens: number; aborted: boolean }> {
+  const byok = getOpenRouterByokKey();
+  const routingMode = useIdeStore.getState().routingMode;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (byok) headers["x-openrouter-key"] = byok;
+
   const res = await fetch("/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({
       messages: opts.messages.slice(-12),
       mode: opts.mode,
+      routingMode,
       tools: opts.tools,
       model: opts.model,
       botId: opts.botId,

@@ -6,6 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { dbSource } from "@/lib/db";
 import { llmStatus } from "@/lib/llm.server";
 import { usageTokens } from "@/lib/workspace.server";
+import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
 import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
 
@@ -48,11 +49,12 @@ export const Route = createFileRoute("/api/ide-status")({
     handlers: {
       GET: async ({ request }) => {
         const root = process.cwd();
+        const hasByok = Boolean(extractOpenRouterByokKey(request));
         const [branch, headSha, dirtyRaw, llm, tokens, user] = await Promise.all([
           safeGit(["rev-parse", "--abbrev-ref", "HEAD"]),
           safeGit(["rev-parse", "--short", "HEAD"]),
           safeGit(["status", "--porcelain"]),
-          Promise.resolve(llmStatus()),
+          Promise.resolve(llmStatus(hasByok)),
           usageTokens(),
           resolveRequestUser(request).catch(() => null),
         ]);

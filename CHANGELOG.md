@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 4 — OpenRouter BYOK Model Gateway & Smart Routing
+- **Added**: OpenRouter `/api/v1` model normalizer, `/api/v1/key` tester (`src/modules/model-gateway/openrouter.server.ts`), and bounded retry/fallback completion executor with token cost accounting (`src/modules/model-gateway/executor.server.ts`).
+- **Added**: `/api/gateway/openrouter` endpoint supporting live OpenRouter catalog sync, key validation (with automatic `redactSecrets` / masking), and route preview.
+- **Changed**: Upgraded `llm.server.ts`, `/api/chat`, `ai-client.ts`, `ide-store.ts`, `ModelPicker.tsx`, and `ModelsGatewayView` for session-memory BYOK forwarding (`x-openrouter-key`), routing mode switching (`smart`/`expert`/`budget`/`quality`/`fallback`), and live OpenRouter free/tool/reasoning model filtering.
+
 ### Milestone 3 — Authentication, Sessions & Multi-Tenant Project Isolation
 - **Added**: DB-backed Better Auth with Email + Password & Federated OAuth routes (`/api/auth/$`, `/login`) and `migrations/0001_auth.sql` synced into automatic migrations.
 - **Added**: Session verification & user profile auto-sync (`src/modules/security/auth-session.server.ts`) and tenant-isolated project repository (`src/modules/projects/projects.server.ts`, `/api/projects`, `/api/projects/$id`) enforcing `401` on unauthenticated calls and `403` on cross-user access (`TEST 19`).
