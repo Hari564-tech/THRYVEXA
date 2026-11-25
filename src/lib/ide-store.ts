@@ -11,6 +11,7 @@ import type {
 import type { VerificationBreakdown } from "../modules/orchestrator/types.ts";
 import type { ChangeSetRecord } from "../modules/file-system/workspace-writer.server.ts";
 import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "../modules/file-system/workspace-reader.server.ts";
+import type { BrowserQaReport } from "../modules/browser-tools/qa.server.ts";
 import { uid } from "./utils.ts";
 
 const BYOK_SESSION_KEY = "nexus-openrouter-byok-session";
@@ -178,6 +179,9 @@ interface IdeState {
   logs: IdeLogLine[];
   previewUrl: string;
   previewDevice: "desktop" | "tablet" | "mobile";
+  browserQaReport: BrowserQaReport | null;
+  browserQaRunning: boolean;
+  browserQaError: string | null;
 
   setLeftExplorerOpen: (open: boolean) => void;
   setRightPanelOpen: (open: boolean) => void;
@@ -195,6 +199,7 @@ interface IdeState {
   setCursor: (line: number, column: number) => void;
   setPreviewDevice: (device: "desktop" | "tablet" | "mobile") => void;
   setPreviewUrl: (url: string) => void;
+  runBrowserQaCheck: (target: { url?: string; srcDoc?: string }) => Promise<BrowserQaReport | null>;
   appendLog: (line: Omit<IdeLogLine, "id" | "timestamp">) => void;
   clearLogs: (channel?: IdeLogLine["channel"]) => void;
 
@@ -292,6 +297,9 @@ export const useIdeStore = create<IdeState>()(
       logs: DEFAULT_LOGS,
       previewUrl: "",
       previewDevice: "desktop",
+      browserQaReport: null,
+      browserQaRunning: false,
+      browserQaError: null,
 
       setLeftExplorerOpen: (leftExplorerOpen) => set({ leftExplorerOpen }),
       setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
@@ -1036,6 +1044,46 @@ export const useIdeStore = create<IdeState>()(
           }
         } catch {
           /* ignore */
+        }
+      },
+
+      runBrowserQaCheck: async (target) => {
+        set({ browserQaRunning: true, browserQaError: null });
+        get().appendLog({
+          channel: "network",
+          level: "info",
+          text: `Running Playwright QA audit (${target.url ? target.url : "active HTML srcDoc"})...`,
+        });
+        try {
+          const res = await fetch("/api/browser-qa", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              url: target.url?.trim() || undefined,
+              srcDoc: !target.url?.trim() ? target.srcDoc : undefined,
+              captureScreenshots: true,
+              checkViewports: true,
+            }),
+          });
+          const data = (await res.json()) as BrowserQaReport & { error?: string };
+          if (!res.ok || !data.ok) {
+            const msg = data.error || `Browser QA request failed (${res.status}).`;
+            set({ browserQaRunning: false, browserQaError: msg });
+            get().appendLog({ channel: "network", level: "error", text: msg });
+            return null;
+          }
+          set({ browserQaRunning: false, browserQaReport: data, browserQaError: null });
+          get().appendLog({
+            channel: "network",
+            level: data.passed ? "info" : "warn",
+            text: data.summary,
+          });
+          return data;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Browser QA network failure.";
+          set({ browserQaRunning: false, browserQaError: msg });
+          get().appendLog({ channel: "network", level: "error", text: msg });
+          return null;
         }
       },
     }),

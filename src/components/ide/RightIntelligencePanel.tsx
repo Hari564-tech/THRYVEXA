@@ -534,9 +534,9 @@ export function RightIntelligencePanel() {
           )}
         </div>
       ) : (
-        /* Live Browser Preview Tab */
+        /* Live Browser Preview & Automated Playwright QA Tab */
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-line p-2">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line p-2">
             <form
               className="flex min-w-0 flex-1 items-center gap-1"
               onSubmit={(e) => {
@@ -548,10 +548,25 @@ export function RightIntelligencePanel() {
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder={previewHtml ? `srcDoc: ${previewTitle}` : "Preview URL (e.g. /api/health or http://127.0.0.1:8080)"}
+                placeholder={previewHtml ? `srcDoc: ${previewTitle}` : "Preview URL (e.g. / or http://127.0.0.1:8080)"}
                 className="h-7 min-w-0 flex-1 rounded border border-line bg-void px-2 font-mono text-[11px] text-ink outline-none placeholder:text-dim focus:border-accent"
               />
             </form>
+            <button
+              type="button"
+              disabled={useIdeStore.getState().browserQaRunning}
+              onClick={() => {
+                const targetUrl = urlInput.trim() || previewUrl || (previewHtml ? "" : `${window.location.origin}/`);
+                void useIdeStore.getState().runBrowserQaCheck({
+                  url: targetUrl || undefined,
+                  srcDoc: !targetUrl ? previewHtml || undefined : undefined,
+                });
+              }}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded border border-accent/40 bg-accent/15 px-2 font-mono text-[10px] font-medium text-ink transition-colors hover:bg-accent/25 disabled:opacity-50"
+            >
+              <CheckCircle2 className="size-3 text-accent" />
+              {useIdeStore.getState().browserQaRunning ? "Auditing..." : "Run QA"}
+            </button>
             <button
               type="button"
               aria-label="Refresh preview"
@@ -599,6 +614,79 @@ export function RightIntelligencePanel() {
             ) : null}
           </div>
 
+          {(() => {
+            const { browserQaReport, browserQaError } = useIdeStore.getState();
+            if (!browserQaReport && !browserQaError) return null;
+            return (
+              <div className="shrink-0 space-y-1.5 border-b border-line bg-panel/70 px-2.5 py-2 text-[11px]">
+                {browserQaError ? (
+                  <div className="rounded border border-danger/40 bg-danger/10 px-2 py-1 text-danger">
+                    {browserQaError}
+                  </div>
+                ) : null}
+                {browserQaReport ? (
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        className={cn(
+                          "rounded border px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase",
+                          browserQaReport.passed
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                            : "border-danger/40 bg-danger/10 text-danger",
+                        )}
+                      >
+                        QA {browserQaReport.passed ? "PASSED" : "ISSUES"} · {browserQaReport.durationMs}ms
+                      </span>
+                      <span className="font-mono text-[10px] text-mist">
+                        Console {browserQaReport.consoleErrors.length} · Errors {browserQaReport.pageErrors.length} · Net{" "}
+                        {browserQaReport.failedRequests.length}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2 font-mono text-[10px] text-dim">
+                      <span>Desktop overflow: {browserQaReport.desktop.hasHorizontalOverflow ? "YES" : "NO"}</span>
+                      <span>
+                        Mobile overflow:{" "}
+                        {browserQaReport.mobile ? (browserQaReport.mobile.hasHorizontalOverflow ? "YES" : "NO") : "N/A"}
+                      </span>
+                      <span>
+                        A11y: {browserQaReport.accessibility.imagesMissingAlt} alt /{" "}
+                        {browserQaReport.accessibility.unlabeledControls} unlabeled
+                      </span>
+                    </div>
+                    {browserQaReport.desktop.screenshotDataUrl || browserQaReport.mobile?.screenshotDataUrl ? (
+                      <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                        {browserQaReport.desktop.screenshotDataUrl ? (
+                          <div className="overflow-hidden rounded border border-line bg-void">
+                            <div className="border-b border-line px-1.5 py-0.5 font-mono text-[9px] text-dim">
+                              Desktop 1280x800
+                            </div>
+                            <img
+                              src={browserQaReport.desktop.screenshotDataUrl}
+                              alt="Desktop Playwright QA capture"
+                              className="h-16 w-full object-cover object-top"
+                            />
+                          </div>
+                        ) : null}
+                        {browserQaReport.mobile?.screenshotDataUrl ? (
+                          <div className="overflow-hidden rounded border border-line bg-void">
+                            <div className="border-b border-line px-1.5 py-0.5 font-mono text-[9px] text-dim">
+                              Mobile 390x844
+                            </div>
+                            <img
+                              src={browserQaReport.mobile.screenshotDataUrl}
+                              alt="Mobile Playwright QA capture"
+                              className="h-16 w-full object-cover object-top"
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })()}
+
           <div className="flex min-h-0 flex-1 items-stretch justify-center overflow-auto bg-void p-2.5">
             {previewUrl ? (
               <div
@@ -644,8 +732,7 @@ export function RightIntelligencePanel() {
                   <CheckCircle2 className="mx-auto size-6 text-dim" />
                   <div className="text-xs font-medium text-ink">No preview target loaded</div>
                   <p className="text-[11px] leading-relaxed text-mist">
-                    Generate a site via Forge/Group, click Preview HTML on an open `.html` tab, or enter a local app URL above.
-                    Automated Playwright screenshot capture attaches in Milestone 9.
+                    Generate a site via Forge/Group, click Preview HTML on an open `.html` tab, enter a local app URL above, or click Run QA to audit the active workspace with headless Playwright.
                   </p>
                 </div>
               </div>

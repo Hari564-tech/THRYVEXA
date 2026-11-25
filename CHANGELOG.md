@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 9 — Live Browser Preview & Automated Playwright QA
+- Built `src/modules/browser-tools/qa.server.ts` with strict SSRF target/subresource validation (loopback HTTP preview + public HTTPS + `srcDoc` only, blocking `file://`, `169.254.169.254`, private RFC1918 networks, and dangerous ports) and headless Playwright inspection across desktop (`1280×800`) and mobile (`390×844`) viewports.
+- Added authenticated `POST /api/browser-qa` (`401`/`403`/`400`) and wired `Run QA` button + scorecard (pass/fail, console/page/network counts, desktop/mobile overflow, a11y metrics, screenshot thumbnails) into `RightIntelligencePanel`.
+- Added Playwright QA unit + integration tests in `src/modules/browser-tools/qa.test.ts` (`82/82` tests passing across 18 suites).
+
 ### Milestone 8 — Restricted Local Companion Runner
 - Built `src/modules/terminal/runner.server.ts` enforcing `classifyCommand` policy (`allow` / `require_approval` / `block`), scrubbing sensitive environment variables (`API_KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `DATABASE_URL`, `AUTH_`) from child processes, redacting secrets from `stdout`/`stderr`, capping output size and execution timeouts, parsing TypeScript/generic diagnostics, and recording `ide_audit_logs`.
 - Mounted authenticated `POST /api/runner` (`401` unauthenticated, `403` blocked commands, `409` approval-required commands) and wired `BottomPanel` (`Terminal` & `Problems`) plus `TestingView` to execute real verification commands (`typecheck`, `lint`, `test`, `build`).

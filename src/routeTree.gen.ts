@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ApiBrowserQaRouteImport } from './routes/api/browser-qa'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
@@ -34,6 +35,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBrowserQaRoute = ApiBrowserQaRouteImport.update({
+  id: '/api/browser-qa',
+  path: '/api/browser-qa',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiChatRoute = ApiChatRouteImport.update({
@@ -110,6 +116,7 @@ const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -128,6 +135,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -147,6 +155,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -167,6 +176,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
+    | '/api/browser-qa'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
@@ -185,6 +195,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/login'
+    | '/api/browser-qa'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/login'
+    | '/api/browser-qa'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
@@ -222,6 +234,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  ApiBrowserQaRoute: typeof ApiBrowserQaRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
@@ -250,6 +263,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/browser-qa': {
+      id: '/api/browser-qa'
+      path: '/api/browser-qa'
+      fullPath: '/api/browser-qa'
+      preLoaderRoute: typeof ApiBrowserQaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chat': {
@@ -379,6 +399,7 @@ const ApiOrchestratorRunsRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  ApiBrowserQaRoute: ApiBrowserQaRoute,
   ApiChatRoute: ApiChatRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiIdeFilesRoute: ApiIdeFilesRoute,
