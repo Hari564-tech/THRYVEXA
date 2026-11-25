@@ -1,6 +1,9 @@
+import { Link } from "@tanstack/react-router";
 import {
   Activity,
   GitBranch,
+  LogIn,
+  LogOut,
   PanelBottom,
   PanelLeft,
   PanelRight,
@@ -10,6 +13,8 @@ import {
   User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { authEnabled, signOut } from "@/lib/auth/client";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useIdeStore } from "@/lib/ide-store";
 import { useLibrary } from "@/lib/library-store";
 import { useTYC } from "@/lib/store";
@@ -38,6 +43,7 @@ export function TopNav() {
   const setLeftOpen = useIdeStore((s) => s.setLeftExplorerOpen);
   const setRightOpen = useIdeStore((s) => s.setRightPanelOpen);
   const setBottomOpen = useIdeStore((s) => s.setBottomPanelOpen);
+  const { user, isPending } = useCurrentUserState();
 
   const running = isThinking || crewRunning;
   const aiOnline = Boolean(ideStatus?.llm?.ai);
@@ -213,16 +219,42 @@ export function TopNav() {
           <Settings className="size-3.5" />
         </button>
 
-        <button
-          type="button"
-          aria-label="User account"
-          onClick={() => setSettingsOpen(true)}
-          title="Developer Account"
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-void px-2 text-xs whitespace-nowrap text-mist hover:bg-raised hover:text-ink"
-        >
-          <User className="size-3.5 shrink-0 text-accent" />
-          <span className="hidden xl:inline">Account</span>
-        </button>
+        {authEnabled && !isPending && !user ? (
+          <Link
+            to="/login"
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-accent/40 bg-accent/10 px-2 text-xs font-medium whitespace-nowrap text-ink hover:bg-accent/20"
+            title="Sign in or create NEXUS IDE account"
+          >
+            <LogIn className="size-3.5 shrink-0 text-accent" />
+            <span>Sign in</span>
+          </Link>
+        ) : (
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label="User account"
+              onClick={() => setSettingsOpen(true)}
+              title={user?.primaryEmail || user?.displayName || "Developer Account"}
+              className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line bg-void px-2 text-xs whitespace-nowrap text-mist hover:bg-raised hover:text-ink"
+            >
+              <User className="size-3.5 shrink-0 text-accent" />
+              <span className="hidden max-w-24 truncate xl:inline">
+                {user?.displayName || "Account"}
+              </span>
+            </button>
+            {authEnabled && user && !user.isDevFallback ? (
+              <button
+                type="button"
+                aria-label="Sign out"
+                title="Sign out"
+                onClick={() => void signOut("/").catch(() => {})}
+                className="grid size-7 shrink-0 place-items-center rounded-md border border-line bg-void text-mist hover:bg-raised hover:text-ink"
+              >
+                <LogOut className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
+        )}
       </div>
     </header>
   );

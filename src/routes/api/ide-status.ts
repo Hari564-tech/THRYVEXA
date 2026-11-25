@@ -6,6 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { dbSource } from "@/lib/db";
 import { llmStatus } from "@/lib/llm.server";
 import { usageTokens } from "@/lib/workspace.server";
+import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
 
 const execFileAsync = promisify(execFile);
@@ -45,14 +46,15 @@ function listSkillNames(dirPath: string): string[] {
 export const Route = createFileRoute("/api/ide-status")({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
         const root = process.cwd();
-        const [branch, headSha, dirtyRaw, llm, tokens] = await Promise.all([
+        const [branch, headSha, dirtyRaw, llm, tokens, user] = await Promise.all([
           safeGit(["rev-parse", "--abbrev-ref", "HEAD"]),
           safeGit(["rev-parse", "--short", "HEAD"]),
           safeGit(["status", "--porcelain"]),
           Promise.resolve(llmStatus()),
           usageTokens(),
+          resolveRequestUser(request).catch(() => null),
         ]);
 
         const grokSkills = listDirectoryNames(join(root, ".grok", "skills"));
@@ -76,6 +78,9 @@ export const Route = createFileRoute("/api/ide-status")({
           hasDockerEnv: existsSync("/.dockerenv"),
           tokens,
           llm,
+          session: user
+            ? { authenticated: true, id: user.id, email: user.email, name: user.name ?? null }
+            : { authenticated: false, id: null, email: null, name: null },
           skills: {
             grokSkills,
             agentRules,

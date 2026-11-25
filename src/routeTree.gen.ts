@@ -10,16 +10,25 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
 import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
+import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
+import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiChatRoute = ApiChatRouteImport.update({
@@ -47,78 +56,120 @@ const ApiIntegrationsRoute = ApiIntegrationsRouteImport.update({
   path: '/api/integrations',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiProjectsRoute = ApiProjectsRouteImport.update({
+  id: '/api/projects',
+  path: '/api/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   id: '/api/workspace',
   path: '/api/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
+  id: '/api/auth/$',
+  path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProjectsIdRoute = ApiProjectsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiProjectsRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/login': typeof LoginRoute
   '/api/chat': typeof ApiChatRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/projects/$id': typeof ApiProjectsIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/login'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/projects'
     | '/api/workspace'
+    | '/api/auth/$'
+    | '/api/projects/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/login'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/projects'
     | '/api/workspace'
+    | '/api/auth/$'
+    | '/api/projects/$id'
   id:
     | '__root__'
     | '/'
+    | '/login'
     | '/api/chat'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/projects'
     | '/api/workspace'
+    | '/api/auth/$'
+    | '/api/projects/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  LoginRoute: typeof LoginRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
+  ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
+  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -128,6 +179,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/chat': {
@@ -165,6 +223,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiIntegrationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/projects': {
+      id: '/api/projects'
+      path: '/api/projects'
+      fullPath: '/api/projects'
+      preLoaderRoute: typeof ApiProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/workspace': {
       id: '/api/workspace'
       path: '/api/workspace'
@@ -172,17 +237,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/auth/$': {
+      id: '/api/auth/$'
+      path: '/api/auth/$'
+      fullPath: '/api/auth/$'
+      preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/projects/$id': {
+      id: '/api/projects/$id'
+      path: '/$id'
+      fullPath: '/api/projects/$id'
+      preLoaderRoute: typeof ApiProjectsIdRouteImport
+      parentRoute: typeof ApiProjectsRoute
+    }
   }
 }
 
+interface ApiProjectsRouteChildren {
+  ApiProjectsIdRoute: typeof ApiProjectsIdRoute
+}
+
+const ApiProjectsRouteChildren: ApiProjectsRouteChildren = {
+  ApiProjectsIdRoute: ApiProjectsIdRoute,
+}
+
+const ApiProjectsRouteWithChildren = ApiProjectsRoute._addFileChildren(
+  ApiProjectsRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  LoginRoute: LoginRoute,
   ApiChatRoute: ApiChatRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiIdeFilesRoute: ApiIdeFilesRoute,
   ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
+  ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
+  ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -1,12 +1,16 @@
-import { useState } from "react";
-import { BookOpen, MessagesSquare, Plus, Trash2, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { BookOpen, FolderLock, MessagesSquare, Plus, Trash2, Users } from "lucide-react";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { findBot, isBotId, type BotId } from "@/lib/bots";
 import type { LaneId } from "@/lib/crew";
 import { useCrew } from "@/lib/crew-store";
+import { useIdeStore } from "@/lib/ide-store";
 import { useLibrary } from "@/lib/library-store";
 import { useTYC } from "@/lib/store";
 import { sendPrompt } from "@/lib/send-prompt";
 import { siteTitleFrom } from "@/lib/parse-site";
+import type { IdeProjectRecord } from "@/modules/projects/projects.server";
 import { BotStage } from "./BotStage";
 
 export function KnowledgeHub() {
@@ -151,17 +155,179 @@ export function SitesView() {
 }
 
 export function ProjectsView() {
+  const { user, isPending } = useCurrentUserState();
   const setBot = useTYC((s) => s.setBot);
   const thinking = useTYC((s) => s.isThinking);
   const projects = useLibrary((s) => s.projects);
   const addProject = useLibrary((s) => s.addProject);
   const removeProject = useLibrary((s) => s.removeProject);
+  const setActiveWorkspaceName = useIdeStore((s) => s.setActiveWorkspaceName);
+
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [botId, setBotId] = useState<BotId>("kite");
 
+  const [dbProjects, setDbProjects] = useState<IdeProjectRecord[]>([]);
+  const [dbLoading, setDbLoading] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [dbName, setDbName] = useState("");
+  const [dbDesc, setDbDesc] = useState("");
+
+  useEffect(() => {
+    if (!user || user.isDevFallback) {
+      setDbProjects([]);
+      return;
+    }
+    let cancel = false;
+    setDbLoading(true);
+    void fetch("/api/projects")
+      .then(async (r) => {
+        const d = (await r.json()) as { ok?: boolean; projects?: IdeProjectRecord[]; error?: string };
+        if (!cancel) {
+          if (r.ok && d.ok) setDbProjects(d.projects ?? []);
+          else setDbError(d.error || "Unable to load isolated projects.");
+        }
+      })
+      .catch(() => {
+        if (!cancel) setDbError("Failed to fetch projects.");
+      })
+      .finally(() => {
+        if (!cancel) setDbLoading(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [user]);
+
+  const createDbProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!dbName.trim()) return;
+    setDbError(null);
+    const res = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: dbName.trim(), description: dbDesc.trim() }),
+    });
+    const d = (await res.json()) as { ok?: boolean; project?: IdeProjectRecord; error?: string };
+    if (!res.ok || !d.ok || !d.project) {
+      setDbError(d.error || "Unable to create isolated project.");
+      return;
+    }
+    setDbProjects((prev) => [d.project!, ...prev]);
+    setDbName("");
+    setDbDesc("");
+  };
+
+  const deleteDbProject = async (id: string) => {
+    const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (res.ok) {
+      setDbProjects((prev) => prev.filter((item) => item.id !== id));
+    }
+  };
+
   return (
-    <ViewShell title="Projects" copy="A single bot, the crew board, or the group chat on one project. The list is stored with the workspace.">
+    <ViewShell
+      title="Projects"
+      copy="Manage isolated authenticated database projects alongside quick TYC crew starter workspaces."
+    >
+      <div className="mb-6 rounded-xl border border-line bg-panel p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-medium text-ink">
+            <FolderLock className="size-4 text-accent" />
+            <span>Isolated User Projects (DB-Enforced)</span>
+          </div>
+          {user && !user.isDevFallback ? (
+            <span className="font-mono text-[11px] text-ok">Owner scoped: {user.primaryEmail || user.id}</span>
+          ) : null}
+        </div>
+
+        {!isPending && (!user || user.isDevFallback) ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-void px-3 py-2.5 text-xs text-mist">
+            <span>Sign in to create persistent, strictly isolated projects in PGLite/Postgres.</span>
+            <Link
+              to="/login"
+              className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg hover:opacity-90"
+            >
+              Sign in
+            </Link>
+          </div>
+        ) : (
+          <>
+            <form className="mt-3 flex flex-col gap-2 sm:flex-row" onSubmit={(e) => void createDbProject(e)}>
+              <input
+                value={dbName}
+                onChange={(e) => setDbName(e.target.value)}
+                placeholder="New isolated project name..."
+                maxLength={80}
+                className="h-9 flex-1 rounded-lg border border-line bg-void px-3 text-xs text-ink outline-none focus:border-accent"
+              />
+              <input
+                value={dbDesc}
+                onChange={(e) => setDbDesc(e.target.value)}
+                placeholder="Description (optional)"
+                maxLength={200}
+                className="h-9 flex-1 rounded-lg border border-line bg-void px-3 text-xs text-ink outline-none focus:border-accent"
+              />
+              <button
+                type="submit"
+                disabled={!dbName.trim()}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-40"
+              >
+                <Plus className="size-3.5" />
+                Create Isolated Project
+              </button>
+            </form>
+            {dbError ? <p className="mt-2 text-xs text-danger">{dbError}</p> : null}
+            <div className="mt-3 space-y-1.5">
+              {dbLoading ? (
+                <p className="text-xs text-mist">Loading user projects...</p>
+              ) : dbProjects.length === 0 ? (
+                <p className="text-xs text-dim">No database projects created yet for this account.</p>
+              ) : (
+                dbProjects.map((proj) => (
+                  <div
+                    key={proj.id}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-line bg-void px-3 py-2"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2 text-xs font-medium text-ink">
+                        <span className="truncate">{proj.name}</span>
+                        <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-mist uppercase">
+                          {proj.role}
+                        </span>
+                      </div>
+                      {proj.description ? (
+                        <p className="truncate text-[11px] text-mist">{proj.description}</p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveWorkspaceName(proj.name);
+                          useTYC.getState().setView("ide");
+                        }}
+                        className="rounded border border-line px-2 py-1 text-[11px] text-mist hover:bg-raised hover:text-ink"
+                      >
+                        Open IDE
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete isolated project ${proj.name}`}
+                        onClick={() => void deleteDbProject(proj.id)}
+                        className="grid size-7 place-items-center rounded text-dim hover:text-danger"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </div>
+
       <form
         className="mb-4 space-y-2 rounded-xl border border-line p-3"
         onSubmit={(event) => {

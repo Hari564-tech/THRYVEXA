@@ -4,14 +4,16 @@ import { join } from "node:path";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 
-test("migrations 0002 and 0003 apply cleanly on PGLite and enforce constraints", async () => {
+test("migrations 0001_auth, 0002, and 0003 apply cleanly on PGLite and enforce constraints", async () => {
   const pg = new PGlite();
   await pg.waitReady;
 
   const root = process.cwd();
+  const m0001 = readFileSync(join(root, "migrations", "0001_auth.sql"), "utf8");
   const m0002 = readFileSync(join(root, "migrations", "0002_workspace.sql"), "utf8");
   const m0003 = readFileSync(join(root, "migrations", "0003_nexus_ide.sql"), "utf8");
 
+  await pg.exec(m0001);
   await pg.exec(m0002);
   await pg.exec(m0003);
 

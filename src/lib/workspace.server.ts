@@ -1,8 +1,13 @@
 import { getSql } from "@/lib/db";
 import { knowledgeDigest, sanitizeSnapshot, type ClientSnapshot, type StoredSnapshot } from "@/lib/workspace-schema";
 
-const ROW_ID = "default";
+const DEFAULT_ROW_ID = "default";
 const hits = new Map<string, number[]>();
+
+function workspaceRowId(userId?: string | null) {
+  const clean = userId?.trim();
+  return clean ? `user:${clean}` : DEFAULT_ROW_ID;
+}
 
 function asObject(value: unknown): unknown {
   if (typeof value === "string") {
@@ -21,11 +26,11 @@ function iso(value: unknown) {
   return new Date().toISOString();
 }
 
-export async function loadWorkspace(): Promise<StoredSnapshot | null> {
+export async function loadWorkspace(userId?: string | null): Promise<StoredSnapshot | null> {
   const sql = await getSql();
   const rows = await sql.query<{ revision: number; payload: unknown; updated_at: unknown }>(
     "select revision, payload, updated_at from workspace_state where id = $1",
-    [ROW_ID],
+    [workspaceRowId(userId)],
   );
   const row = rows[0];
   if (!row) return null;
@@ -34,7 +39,7 @@ export async function loadWorkspace(): Promise<StoredSnapshot | null> {
   return { ...clean.value, revision: Number(row.revision) || 0, updatedAt: iso(row.updated_at) };
 }
 
-export async function saveWorkspace(input: unknown): Promise<StoredSnapshot> {
+export async function saveWorkspace(input: unknown, userId?: string | null): Promise<StoredSnapshot> {
   const clean = sanitizeSnapshot(input);
   if (!clean.ok) throw new Error(clean.error);
   const sql = await getSql();
@@ -46,7 +51,7 @@ export async function saveWorkspace(input: unknown): Promise<StoredSnapshot> {
        payload = excluded.payload,
        updated_at = now()
      returning revision, updated_at`,
-    [ROW_ID, JSON.stringify(clean.value)],
+    [workspaceRowId(userId), JSON.stringify(clean.value)],
   );
   const row = rows[0];
   return {

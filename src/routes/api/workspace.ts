@@ -1,22 +1,47 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { UnauthorizedError } from "@/lib/auth/verify.server";
+import { requireApiUser, resolveRequestUser } from "@/modules/security/auth-session.server";
 
 const MAX_BODY = 1_400_000;
 
 export const Route = createFileRoute("/api/workspace")({
   server: {
     handlers: {
-      GET: async () => {
+      GET: async ({ request }) => {
         try {
+          const user = await resolveRequestUser(request);
+          if (!user) {
+            return Response.json({
+              ok: true,
+              authenticated: false,
+              snapshot: null,
+              tokens: 0,
+            });
+          }
           const { loadWorkspace, usageTokens } = await import("@/lib/workspace.server");
-          const snapshot = await loadWorkspace();
+          const snapshot = await loadWorkspace(user.id);
           const tokens = await usageTokens();
-          return Response.json({ ok: true, snapshot, tokens });
+          return Response.json({ ok: true, authenticated: true, snapshot, tokens });
         } catch (err) {
           console.error("[workspace] read failed", err);
           return Response.json({ error: "The workspace could not be read." }, { status: 500 });
         }
       },
       PUT: async ({ request }) => {
+        let userId: string;
+        try {
+          const user = await requireApiUser(request);
+          userId = user.id;
+        } catch (err) {
+          if (err instanceof UnauthorizedError) {
+            return Response.json(
+              { ok: false, error: "Sign in required to persist workspace state." },
+              { status: 401 },
+            );
+          }
+          return Response.json({ error: "Authentication failed." }, { status: 500 });
+        }
+
         let raw = "";
         try {
           raw = await request.text();
@@ -34,7 +59,7 @@ export const Route = createFileRoute("/api/workspace")({
         }
         try {
           const { saveWorkspace } = await import("@/lib/workspace.server");
-          const snapshot = await saveWorkspace(body);
+          const snapshot = await saveWorkspace(body, userId);
           return Response.json({
             ok: true,
             revision: snapshot.revision,

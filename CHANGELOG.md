@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 3 — Authentication, Sessions & Multi-Tenant Project Isolation
+- **Added**: DB-backed Better Auth with Email + Password & Federated OAuth routes (`/api/auth/$`, `/login`) and `migrations/0001_auth.sql` synced into automatic migrations.
+- **Added**: Session verification & user profile auto-sync (`src/modules/security/auth-session.server.ts`) and tenant-isolated project repository (`src/modules/projects/projects.server.ts`, `/api/projects`, `/api/projects/$id`) enforcing `401` on unauthenticated calls and `403` on cross-user access (`TEST 19`).
+- **Changed**: Scoped `/api/workspace` persistence per authenticated `user:${userId}` row and added sign-in / sign-out & isolated project management controls in `TopNav`, `UserProfile`, and `ProjectsView`.
+
 ### Milestone 2 — Premium IDE UI Shell, Monaco Editor & Workspace APIs
 - **Added**: `@monaco-editor/react` and `monaco-editor` with local bundled Vite web workers and custom `nexus-navy` dark theme plus side-by-side inline diff view and revert controls.
 - **Added**: Read-only path-guarded workspace APIs (`/api/ide-files` tree/read/search, `/api/ide-status` git branch/HEAD/dirty count/skills/provider readiness) backed by `src/modules/file-system/workspace-reader.server.ts`.

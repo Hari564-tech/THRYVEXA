@@ -65,8 +65,10 @@ function apply(value: ClientSnapshot) {
   }
 }
 
+let serverSyncEnabled = true;
+
 async function push(gen: number) {
-  if (gen !== generation || applying) return;
+  if (gen !== generation || applying || !serverSyncEnabled) return;
   const body = snapshot();
   const raw = JSON.stringify(body);
   if (raw === lastSent) return;
@@ -78,6 +80,11 @@ async function push(gen: number) {
       body: raw,
     });
     if (gen !== generation) return;
+    if (res.status === 401) {
+      serverSyncEnabled = false;
+      useSync.setState({ state: "offline" });
+      return;
+    }
     if (!res.ok) throw new Error("save failed");
     const data = (await res.json()) as { revision?: number };
     lastSent = raw;
@@ -110,8 +117,17 @@ export function startWorkspaceSync() {
     try {
       const res = await fetch("/api/workspace");
       if (!res.ok) throw new Error("read failed");
-      const data = (await res.json()) as { snapshot?: ClientSnapshot & { revision?: number } | null };
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        snapshot?: ClientSnapshot & { revision?: number } | null;
+      };
       if (gen !== generation) return;
+      if (data.authenticated === false) {
+        serverSyncEnabled = false;
+        useSync.setState({ state: "offline", revision: 0 });
+        return;
+      }
+      serverSyncEnabled = true;
       const busy = useTYC.getState().isThinking || useCrew.getState().running;
       if (edits !== baseline || busy) {
         await push(gen);
