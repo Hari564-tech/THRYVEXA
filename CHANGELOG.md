@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 8 — Restricted Local Companion Runner
+- Built `src/modules/terminal/runner.server.ts` enforcing `classifyCommand` policy (`allow` / `require_approval` / `block`), scrubbing sensitive environment variables (`API_KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `DATABASE_URL`, `AUTH_`) from child processes, redacting secrets from `stdout`/`stderr`, capping output size and execution timeouts, parsing TypeScript/generic diagnostics, and recording `ide_audit_logs`.
+- Mounted authenticated `POST /api/runner` (`401` unauthenticated, `403` blocked commands, `409` approval-required commands) and wired `BottomPanel` (`Terminal` & `Problems`) plus `TestingView` to execute real verification commands (`typecheck`, `lint`, `test`, `build`).
+- Added unit tests in `src/modules/terminal/runner.test.ts` (80/80 total tests passing across 18 suites).
+
 ### Milestone 7 — Safe File Operations, Unified Diffs & Atomic Rollback
 - **Added**: Path-guarded atomic file writer (`src/modules/file-system/workspace-writer.server.ts`) supporting `create`, `write` (with SHA-256 optimistic concurrency guard), surgical `patch`, `rename`, `delete`, unified diff generation, and full `rollbackChangeSet` backed by `ide_change_sets`.
 - **Changed**: Upgraded `/api/ide-files` (`GET ?action=changes` & `POST` mutations requiring authenticated ownership) plus Monaco `Save` (`Ctrl/Cmd+S`), `Rollback`, and Explorer `+ New File`.

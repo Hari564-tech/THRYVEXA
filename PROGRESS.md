@@ -1,7 +1,7 @@
 # NEXUS IDE — Milestone & Verification Ledger
 
 Repository: `d:\TYC OPUS OPENSOURCE`  
-Active Branch: `feat/nexus-ide-m7`  
+Active Branch: `feat/nexus-ide-m8`  
 Baseline Backup: `main` / `backup/pre-nexus-audit`
 
 ## Milestone Status
@@ -16,8 +16,8 @@ Baseline Backup: `main` / `backup/pre-nexus-audit`
 | **M5** | 15-Agent Runtime & DAG Orchestrator | **Completed** | Built DB-persisted orchestration repository (`src/modules/orchestrator/runs.server.ts`), real Supervisor + 15-agent parallel DAG engine (`engine.server.ts` with write-path locks, dependency gates, human approval pausing/resumption, cost/token accounting to `ide_model_usage`), `/api/orchestrator/runs` SSE & `/api/orchestrator/runs/$id` control routes, and live `RightIntelligencePanel` Plan/Activity/Approvals/History UI; verified `build` (0), `typecheck` (0), `lint` (0), `npm test` (77/77 pass incl. live PGLite orchestrator approval/isolation test), and live Playwright SSE orchestration (`3360 tok · $0.0012` across `groq-gpt-120b` + `gemini-flash`, persisted in PGLite, 0 console/page errors) | — |
 | **M6** | Project Memory & Context Engine | **Completed** | Built `src/modules/project-context/context.server.ts` (TypeScript/JS/SQL/MD symbol extractor, DB file indexer in `ide_project_files`, secret-redacted scoped memory in `ide_project_memory`, token-budgeted `retrieveScopedContext` filtered by agent `memoryScope`), added `/api/context/memory` REST API, wired live indexing/context retrieval into Supervisor & Specialist agents in `engine.server.ts`, upgraded `KnowledgeHub` UI; verified `build` (0), `typecheck` (0), `lint` (0), and `npm test` (78/78 pass incl. live PGLite context/redaction/isolation test) | — |
 | **M7** | Safe File Operations & Diff/Rollback | **Completed** | Built path-guarded atomic file writer (`src/modules/file-system/workspace-writer.server.ts` with SHA-256 optimistic conflict guard, unified diffs, create/write/patch/rename/delete, `.env`/`.git`/`.grok` blocks, and rollback snapshots in `ide_change_sets`), extended `/api/ide-files` `POST` (requiring `requireApiUser` + `403`/`409` status mapping), wired Monaco `Save` (`Ctrl/Cmd+S`) + `Rollback` + Explorer `+ New File`; verified `build` (0), `typecheck` (0), `lint` (0), and `npm test` (79/79 pass incl. PGLite atomic write/conflict/rollback test suite) | — |
-| **M8** | Restricted Local Companion Runner | **In Progress** | `classifyCommand` policy ready | Build restricted local command execution service (`runner.server.ts`), `/api/runner` SSE + JSON execution with timeouts & output redaction, and live `BottomPanel` Terminal execution |
-| **M9** | Live Browser Preview & Playwright QA | Pending | Playwright installed in workspace | Integrate live localhost preview & automated console/UI checks |
+| **M8** | Restricted Local Companion Runner | **Completed** | Built restricted local runner (`src/modules/terminal/runner.server.ts`) enforcing `classifyCommand` policy, scrubbing env secrets before spawn, redacting `stdout`/`stderr`, capping output/timeouts, parsing `tsc`/generic diagnostics, and recording `ide_audit_logs`; mounted authenticated `/api/runner` (`401`/`403`/`409`) and wired `BottomPanel` Terminal/Problems + `TestingView`; verified `build` (0), `typecheck` (0), `lint` (0), and `npm test` (80/80 pass across 18 suites) | — |
+| **M9** | Live Browser Preview & Playwright QA | **In Progress** | Playwright installed in workspace | Integrate live localhost preview & automated console/UI checks |
 | **M10** | Self-Correction, Testing & Code Review Engine | Pending | Security & review agent specs defined | Implement reproducible failure -> debugger repair -> re-test loop |
 | **M11** | Custom Agent Builder, MCP Tools & GitHub Sync | Pending | `gh` CLI authenticated locally | Add custom agent builder UI, MCP `tools/list`+`call`, Git commit/PR UI |
 | **M12** | Zero-Budget Cloudflare Deployment Center | Pending | — | Add Cloudflare Pages/Workers config checks & health probes |

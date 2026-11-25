@@ -172,6 +172,8 @@ interface IdeState {
   orchestrationError: string | null;
   changeSets: ChangeSetRecord[];
   savingFile: boolean;
+  runnerExecuting: boolean;
+  pendingApprovalCommand: string | null;
   diagnostics: IdeDiagnostic[];
   logs: IdeLogLine[];
   previewUrl: string;
@@ -210,6 +212,8 @@ interface IdeState {
   createWorkspaceFile: (path: string, content?: string) => Promise<{ ok: boolean; error?: string }>;
   loadChangeSets: () => Promise<void>;
   rollbackChange: (changeSetId: string) => Promise<{ ok: boolean; error?: string }>;
+  executeTerminalCommand: (command: string, approved?: boolean) => Promise<{ ok: boolean; requiresApproval?: boolean }>;
+  clearPendingApprovalCommand: () => void;
   loadRuns: () => Promise<void>;
   selectRun: (runId: string) => Promise<void>;
   launchAutonomousRun: (instruction: string, preferredModelId?: string) => Promise<void>;
@@ -282,6 +286,8 @@ export const useIdeStore = create<IdeState>()(
       orchestrationError: null,
       changeSets: [],
       savingFile: false,
+      runnerExecuting: false,
+      pendingApprovalCommand: null,
       diagnostics: [],
       logs: DEFAULT_LOGS,
       previewUrl: "",
@@ -722,6 +728,110 @@ export const useIdeStore = create<IdeState>()(
           return { ok: true };
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : "Rollback request failed." };
+        }
+      },
+
+      clearPendingApprovalCommand: () => set({ pendingApprovalCommand: null }),
+
+      executeTerminalCommand: async (rawCommand, approved = false) => {
+        const command = rawCommand.trim();
+        if (!command) return { ok: false };
+        set({ runnerExecuting: true, pendingApprovalCommand: null });
+        get().appendLog({ channel: "terminal", level: "info", text: `$ ${command}` });
+
+        try {
+          const res = await fetch("/api/runner", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ command, approved, stream: false }),
+          });
+          const data = (await res.json()) as {
+            ok?: boolean;
+            exitCode?: number | null;
+            durationMs?: number;
+            stdout?: string;
+            stderr?: string;
+            tier?: string;
+            requiresApproval?: boolean;
+            error?: string;
+            diagnostics?: Array<{
+              severity: "error" | "warning";
+              file: string;
+              line: number;
+              column: number;
+              message: string;
+              source: string;
+            }>;
+          };
+
+          if (res.status === 409 && data.requiresApproval) {
+            set({ runnerExecuting: false, pendingApprovalCommand: command });
+            get().appendLog({
+              channel: "terminal",
+              level: "warn",
+              text: `[policy: approval_required] ${data.error || "Explicit consent needed before running."}`,
+            });
+            return { ok: false, requiresApproval: true };
+          }
+
+          if (!res.ok && res.status === 403) {
+            get().appendLog({
+              channel: "terminal",
+              level: "error",
+              text: `[policy: blocked] ${data.error || "Blocked by workspace execution policy."}`,
+            });
+            set({ runnerExecuting: false });
+            return { ok: false };
+          }
+
+          if (res.status === 401) {
+            get().appendLog({
+              channel: "terminal",
+              level: "warn",
+              text: "Sign in via Account / Sign In to execute live workspace processes on the server runner.",
+            });
+            set({ runnerExecuting: false });
+            return { ok: false };
+          }
+
+          const outText = [data.stdout, data.stderr].filter(Boolean).join("\n").trim();
+          if (outText) {
+            get().appendLog({
+              channel: "terminal",
+              level: data.ok ? "info" : "error",
+              text: outText.slice(0, 6000),
+            });
+            if (/tsc|vite|lint|test/i.test(command)) {
+              get().appendLog({
+                channel: "build",
+                level: data.ok ? "info" : "error",
+                text: `${command} -> exit ${data.exitCode ?? "?"} (${data.durationMs ?? 0}ms)\n${outText.slice(0, 2000)}`,
+              });
+            }
+          } else {
+            get().appendLog({
+              channel: "terminal",
+              level: data.ok ? "info" : "error",
+              text: `Process exited with code ${data.exitCode ?? 0} (${data.durationMs ?? 0}ms)`,
+            });
+          }
+
+          if (Array.isArray(data.diagnostics)) {
+            set({
+              diagnostics: data.diagnostics.map((d) => ({ ...d, id: uid("diag") })),
+            });
+          }
+
+          set({ runnerExecuting: false });
+          return { ok: Boolean(data.ok) };
+        } catch (err) {
+          get().appendLog({
+            channel: "terminal",
+            level: "error",
+            text: err instanceof Error ? err.message : "Runner execution failed.",
+          });
+          set({ runnerExecuting: false });
+          return { ok: false };
         }
       },
 

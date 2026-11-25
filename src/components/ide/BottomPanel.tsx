@@ -1,5 +1,15 @@
 import { useState } from "react";
-import { AlertTriangle, CheckCircle2, Globe, ShieldAlert, Terminal as TerminalIcon, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Globe,
+  Play,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal as TerminalIcon,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useIdeStore, type BottomTab } from "@/lib/ide-store";
 import { classifyCommand } from "@/modules/security/command-policy";
 import { cn } from "@/lib/utils";
@@ -22,20 +32,29 @@ export function BottomPanel() {
   const diagnostics = useIdeStore((s) => s.diagnostics);
   const openFile = useIdeStore((s) => s.openFile);
   const ideStatus = useIdeStore((s) => s.ideStatus);
+  const runnerExecuting = useIdeStore((s) => s.runnerExecuting);
+  const executeTerminalCommand = useIdeStore((s) => s.executeTerminalCommand);
+  const pendingApprovalCommand = useIdeStore((s) => s.pendingApprovalCommand);
+  const clearPendingApprovalCommand = useIdeStore((s) => s.clearPendingApprovalCommand);
 
   const [cmdInput, setCmdInput] = useState("");
   const policyPreview = cmdInput.trim() ? classifyCommand(cmdInput) : null;
 
-  const submitCommand = () => {
+  const submitCommand = async () => {
     const raw = cmdInput.trim();
-    if (!raw) return;
+    if (!raw || runnerExecuting) return;
     const verdict = classifyCommand(raw);
-    appendLog({
-      channel: "terminal",
-      level: verdict.tier === "blocked" ? "error" : verdict.tier === "approval_required" ? "warn" : "info",
-      text: `$ ${raw} -> [policy: ${verdict.tier}] ${verdict.reason} (Local runner execution binds in Milestone 8)`,
-    });
+    if (verdict.tier === "blocked") {
+      appendLog({
+        channel: "terminal",
+        level: "error",
+        text: `$ ${raw} -> [policy: blocked] ${verdict.reason}`,
+      });
+      setCmdInput("");
+      return;
+    }
     setCmdInput("");
+    await executeTerminalCommand(raw, false);
   };
 
   return (
@@ -67,17 +86,29 @@ export function BottomPanel() {
             );
           })}
         </div>
-        {(bottomTab === "terminal" || bottomTab === "output" || bottomTab === "build" || bottomTab === "network") && (
+        <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            aria-label={`Clear ${bottomTab} logs`}
-            onClick={() => clearLogs(bottomTab)}
-            className="grid size-7 shrink-0 place-items-center rounded text-dim hover:bg-raised hover:text-ink"
-            title="Clear channel"
+            disabled={runnerExecuting}
+            onClick={() => void executeTerminalCommand("npm run typecheck", false)}
+            className="hidden h-6 items-center gap-1 rounded border border-line bg-void px-2 text-[10px] text-mist hover:text-ink sm:inline-flex"
+            title="Run TypeScript check via restricted workspace runner"
           >
-            <Trash2 className="size-3.5" />
+            <Play className="size-2.5 text-accent" />
+            Typecheck
           </button>
-        )}
+          {(bottomTab === "terminal" || bottomTab === "output" || bottomTab === "build" || bottomTab === "network") && (
+            <button
+              type="button"
+              aria-label={`Clear ${bottomTab} logs`}
+              onClick={() => clearLogs(bottomTab)}
+              className="grid size-7 shrink-0 place-items-center rounded text-dim hover:bg-raised hover:text-ink"
+              title="Clear channel"
+            >
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="custom-scroll min-h-0 flex-1 overflow-y-auto p-2.5 font-mono text-xs">
@@ -87,16 +118,16 @@ export function BottomPanel() {
               <div className="flex items-center gap-1.5 text-[11px] text-mist">
                 <TerminalIcon className="size-3.5 text-accent" />
                 <span>
-                  Workspace policy shell ({ideStatus?.hasDockerEnv ? "container" : "restricted local policy active"}) — M8 binds live child_process streaming.
+                  Restricted Workspace Runner ({ideStatus?.hasDockerEnv ? "isolated container" : "scoped workspace policy active"}) · secrets stripped from child env.
                 </span>
               </div>
               {logs
                 .filter((l) => l.channel === "terminal")
                 .map((l) => (
-                  <div
+                  <pre
                     key={l.id}
                     className={cn(
-                      "rounded px-2 py-1",
+                      "rounded px-2 py-1 font-mono text-[11px] whitespace-pre-wrap break-all",
                       l.level === "error"
                         ? "bg-danger/10 text-danger"
                         : l.level === "warn"
@@ -105,51 +136,77 @@ export function BottomPanel() {
                     )}
                   >
                     {l.text}
-                  </div>
+                  </pre>
                 ))}
             </div>
 
-            <form
-              className="space-y-1.5 border-t border-line pt-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitCommand();
-              }}
-            >
-              {policyPreview ? (
-                <div className="flex items-center gap-2 text-[11px]">
-                  <span
-                    className={cn(
-                      "rounded px-1.5 py-0.5 uppercase",
-                      policyPreview.tier === "blocked"
-                        ? "bg-danger/15 text-danger"
-                        : policyPreview.tier === "approval_required"
-                          ? "bg-amber/15 text-amber"
-                          : "bg-ok/15 text-ok",
-                    )}
-                  >
-                    {policyPreview.tier}
-                  </span>
-                  <span className="truncate text-mist">{policyPreview.reason}</span>
+            <div className="space-y-1.5 border-t border-line pt-2">
+              {pendingApprovalCommand ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber/40 bg-amber/10 px-2.5 py-1.5 text-[11px]">
+                  <span className="text-amber">Approve sensitive command: `{pendingApprovalCommand}`?</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void executeTerminalCommand(pendingApprovalCommand, true)}
+                      className="inline-flex h-6 items-center gap-1 rounded bg-ok px-2 text-[10px] font-medium text-black"
+                    >
+                      <ShieldCheck className="size-3" />
+                      Approve Once
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => clearPendingApprovalCommand()}
+                      className="inline-flex h-6 items-center gap-1 rounded border border-line px-2 text-[10px] text-mist hover:text-ink"
+                    >
+                      <X className="size-3" />
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               ) : null}
-              <div className="flex items-center gap-2 rounded-md border border-line bg-void px-2.5">
-                <span className="text-accent">$</span>
-                <input
-                  value={cmdInput}
-                  onChange={(e) => setCmdInput(e.target.value)}
-                  placeholder="Test command safety classifier (e.g. npm run typecheck, git push)..."
-                  className="h-8 min-w-0 flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-dim"
-                />
-                <button
-                  type="submit"
-                  disabled={!cmdInput.trim()}
-                  className="rounded bg-raised px-2 py-1 text-[11px] text-ink hover:bg-hover disabled:opacity-40"
-                >
-                  Check
-                </button>
-              </div>
-            </form>
+
+              <form
+                className="space-y-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void submitCommand();
+                }}
+              >
+                {policyPreview ? (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span
+                      className={cn(
+                        "rounded px-1.5 py-0.5 uppercase",
+                        policyPreview.tier === "blocked"
+                          ? "bg-danger/15 text-danger"
+                          : policyPreview.tier === "approval_required"
+                            ? "bg-amber/15 text-amber"
+                            : "bg-ok/15 text-ok",
+                      )}
+                    >
+                      {policyPreview.tier}
+                    </span>
+                    <span className="truncate text-mist">{policyPreview.reason}</span>
+                  </div>
+                ) : null}
+                <div className="flex items-center gap-2 rounded-md border border-line bg-void px-2.5">
+                  <span className="text-accent">$</span>
+                  <input
+                    value={cmdInput}
+                    onChange={(e) => setCmdInput(e.target.value)}
+                    placeholder="Test command safety classifier or execute safe command (e.g. git status --short, npm run typecheck)..."
+                    className="h-8 min-w-0 flex-1 bg-transparent text-xs text-ink outline-none placeholder:text-dim"
+                  />
+                  <button
+                    type="submit"
+                    disabled={runnerExecuting || !cmdInput.trim()}
+                    className="rounded bg-raised px-2 py-1 text-[11px] text-ink hover:bg-hover disabled:opacity-40"
+                  >
+                    {runnerExecuting ? "Running..." : "Run"}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         ) : bottomTab === "problems" ? (
           diagnostics.length === 0 ? (
@@ -181,12 +238,37 @@ export function BottomPanel() {
           )
         ) : bottomTab === "tests" ? (
           <div className="space-y-2 text-mist">
-            <p className="text-ink">Registered Verification Suites (executed via Node test runner):</p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-ink">Workspace Verification Suites (restricted local runner):</p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={runnerExecuting}
+                  onClick={() => {
+                    setBottomTab("terminal");
+                    void executeTerminalCommand("npm run typecheck", false);
+                  }}
+                  className="rounded border border-line bg-void px-2 py-1 text-[11px] text-ink hover:bg-raised disabled:opacity-40"
+                >
+                  Run Typecheck
+                </button>
+                <button
+                  type="button"
+                  disabled={runnerExecuting}
+                  onClick={() => {
+                    setBottomTab("terminal");
+                    void executeTerminalCommand("npm run lint", false);
+                  }}
+                  className="rounded border border-line bg-void px-2 py-1 text-[11px] text-ink hover:bg-raised disabled:opacity-40"
+                >
+                  Run Lint
+                </button>
+              </div>
+            </div>
             <ul className="space-y-1 pl-2">
-              <li>• `npm test` — 70 unit & integration tests across auth, app-data, workspace-schema, security, orchestrator, and PGLite migrations.</li>
+              <li>• `npm test` — automated suites across auth, app-data, security, orchestrator, context, writer, runner, and PGLite migrations.</li>
               <li>• `npm run typecheck` — strict TypeScript check (`tsc --noEmit`).</li>
-              <li>• `npm run lint` — ESLint flat config verification across `src/`, `server/`, `scripts/`.</li>
-              <li>• Interactive UI Test Runner binds in Milestone 8 / Milestone 10.</li>
+              <li>• `npm run lint` — ESLint flat config verification.</li>
             </ul>
           </div>
         ) : (
@@ -207,7 +289,7 @@ export function BottomPanel() {
                       l.level === "error" ? "bg-danger/10 text-danger" : "text-mist",
                     )}
                   >
-                    <span className="break-all">{l.text}</span>
+                    <span className="break-all whitespace-pre-wrap">{l.text}</span>
                     <span className="shrink-0 text-[10px] text-dim">
                       {new Date(l.timestamp).toLocaleTimeString()}
                     </span>

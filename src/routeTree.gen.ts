@@ -17,6 +17,7 @@ import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
 import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
+import { Route as ApiRunnerRouteImport } from './routes/api/runner'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
@@ -65,6 +66,11 @@ const ApiProjectsRoute = ApiProjectsRouteImport.update({
   path: '/api/projects',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRunnerRoute = ApiRunnerRouteImport.update({
+  id: '/api/runner',
+  path: '/api/runner',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   id: '/api/workspace',
   path: '/api/workspace',
@@ -110,6 +116,7 @@ export interface FileRoutesByFullPath {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
@@ -127,6 +134,7 @@ export interface FileRoutesByTo {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
@@ -145,6 +153,7 @@ export interface FileRoutesById {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
@@ -164,6 +173,7 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/projects'
+    | '/api/runner'
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/context/memory'
@@ -181,6 +191,7 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/projects'
+    | '/api/runner'
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/context/memory'
@@ -198,6 +209,7 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/projects'
+    | '/api/runner'
     | '/api/workspace'
     | '/api/auth/$'
     | '/api/context/memory'
@@ -216,6 +228,7 @@ export interface RootRouteChildren {
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
+  ApiRunnerRoute: typeof ApiRunnerRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiContextMemoryRoute: typeof ApiContextMemoryRoute
@@ -279,6 +292,13 @@ declare module '@tanstack/react-router' {
       path: '/api/projects'
       fullPath: '/api/projects'
       preLoaderRoute: typeof ApiProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/runner': {
+      id: '/api/runner'
+      path: '/api/runner'
+      fullPath: '/api/runner'
+      preLoaderRoute: typeof ApiRunnerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/workspace': {
@@ -365,6 +385,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
+  ApiRunnerRoute: ApiRunnerRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiContextMemoryRoute: ApiContextMemoryRoute,

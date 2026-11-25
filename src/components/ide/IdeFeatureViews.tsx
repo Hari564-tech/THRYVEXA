@@ -602,11 +602,20 @@ const ACCEPTANCE_TESTS = [
 export function TestingView() {
   const openFile = useIdeStore((s) => s.openFile);
   const setView = useTYC((s) => s.setView);
+  const setBottomTab = useIdeStore((s) => s.setBottomTab);
+  const executeTerminalCommand = useIdeStore((s) => s.executeTerminalCommand);
+  const runnerExecuting = useIdeStore((s) => s.runnerExecuting);
+
+  const runLiveSuite = (cmd: string) => {
+    setView("ide");
+    setBottomTab("terminal");
+    void executeTerminalCommand(cmd, false);
+  };
 
   return (
     <ViewFrame
       title="Testing & Acceptance Matrix"
-      subtitle="Automated test coverage tracked against real execution commands (`npm test`, `typecheck`, `lint`, `build`) and Public Beta criteria."
+      subtitle="Run live workspace verification (`npm run typecheck`, `npm run lint`, `npm test`) via the restricted runner or inspect audit coverage."
     >
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="rounded-xl border border-line bg-panel p-4">
@@ -616,21 +625,31 @@ export function TestingView() {
           </div>
           <ul className="mt-3 space-y-1.5 font-mono text-xs text-mist">
             <li>• `src/modules/security/security.test.ts`</li>
-            <li>• `src/modules/orchestrator/architecture.test.ts`</li>
-            <li>• `src/modules/db/migration.test.ts` (PGLite SQL)</li>
-            <li>• `src/modules/file-system/workspace-reader.test.ts`</li>
-            <li>• `src/lib/auth/*.test.ts` & `src/lib/app-data/*.test.ts`</li>
+            <li>• `src/modules/orchestrator/orchestrator-runtime.test.ts`</li>
+            <li>• `src/modules/file-system/workspace-writer.test.ts`</li>
+            <li>• `src/modules/terminal/runner.test.ts` &amp; `project-context/context.test.ts`</li>
+            <li>• `src/modules/db/migration.test.ts` &amp; `src/modules/projects/projects.test.ts`</li>
           </ul>
-          <button
-            type="button"
-            onClick={() => {
-              setView("ide");
-              void openFile("PROGRESS.md");
-            }}
-            className="mt-4 rounded-lg border border-line bg-void px-3 py-1.5 text-xs text-ink hover:bg-raised"
-          >
-            Open PROGRESS.md ledger
-          </button>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={runnerExecuting}
+              onClick={() => runLiveSuite("npm run typecheck")}
+              className="rounded-lg bg-accent px-3 py-1.5 text-xs font-medium text-accent-fg disabled:opacity-40"
+            >
+              Run Typecheck Now
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setView("ide");
+                void openFile("PROGRESS.md");
+              }}
+              className="rounded-lg border border-line bg-void px-3 py-1.5 text-xs text-ink hover:bg-raised"
+            >
+              Open PROGRESS.md
+            </button>
+          </div>
         </div>
 
         <div className="rounded-xl border border-line bg-panel p-4">
