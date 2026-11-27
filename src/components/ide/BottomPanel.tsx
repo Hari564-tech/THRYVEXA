@@ -36,6 +36,10 @@ export function BottomPanel() {
   const executeTerminalCommand = useIdeStore((s) => s.executeTerminalCommand);
   const pendingApprovalCommand = useIdeStore((s) => s.pendingApprovalCommand);
   const clearPendingApprovalCommand = useIdeStore((s) => s.clearPendingApprovalCommand);
+  const repairRunning = useIdeStore((s) => s.repairRunning);
+  const repairReport = useIdeStore((s) => s.repairReport);
+  const repairError = useIdeStore((s) => s.repairError);
+  const runAutoRepair = useIdeStore((s) => s.runAutoRepair);
 
   const [cmdInput, setCmdInput] = useState("");
   const policyPreview = cmdInput.trim() ? classifyCommand(cmdInput) : null;
@@ -209,38 +213,81 @@ export function BottomPanel() {
             </div>
           </div>
         ) : bottomTab === "problems" ? (
-          diagnostics.length === 0 ? (
-            <div className="flex items-center gap-2 text-ok">
-              <CheckCircle2 className="size-4" />
-              <span>0 compiler or workspace problems reported in active IDE session.</span>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] text-mist">
+                {diagnostics.length === 0
+                  ? "0 compiler or workspace problems reported in active IDE session."
+                  : `${diagnostics.length} workspace diagnostic(s) captured.`}
+              </div>
+              <button
+                type="button"
+                disabled={repairRunning}
+                onClick={() => void runAutoRepair("npm run typecheck", diagnostics[0]?.file)}
+                className="rounded border border-accent/40 bg-accent/15 px-2 py-1 text-[11px] text-ink hover:bg-accent/25 disabled:opacity-40"
+              >
+                {repairRunning ? "Repairing..." : "Auto-Repair with Debugger"}
+              </button>
             </div>
-          ) : (
-            <div className="space-y-1">
-              {diagnostics.map((d) => (
-                <button
-                  key={d.id}
-                  type="button"
-                  onClick={() => void openFile(d.file, d.line, d.column)}
-                  className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-raised"
-                >
-                  {d.severity === "error" ? (
-                    <ShieldAlert className="size-3.5 shrink-0 text-danger" />
-                  ) : (
-                    <AlertTriangle className="size-3.5 shrink-0 text-amber" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-ink">{d.message}</span>
-                  <span className="shrink-0 text-dim">
-                    {d.file}:{d.line}
+
+            {repairError ? (
+              <div className="rounded border border-danger/40 bg-danger/10 px-2.5 py-1.5 text-[11px] text-danger">
+                {repairError}
+              </div>
+            ) : null}
+
+            {repairReport ? (
+              <div className="space-y-1 rounded border border-line bg-void p-2 text-[11px]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className={repairReport.repaired ? "font-medium text-ok" : "font-medium text-amber"}>
+                    {repairReport.summary}
                   </span>
-                </button>
-              ))}
-            </div>
-          )
+                  <span className="font-mono text-[10px] text-dim">
+                    {repairReport.iterations.length} iter · {repairReport.totalTokens} tok
+                  </span>
+                </div>
+                {repairReport.reviewVerdict ? (
+                  <div className="text-[10px] text-mist">
+                    Independent Review: {repairReport.reviewVerdict.approved ? "Approved" : "Blocked"} —{" "}
+                    {repairReport.reviewVerdict.summary}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {diagnostics.length === 0 ? (
+              <div className="flex items-center gap-2 text-ok">
+                <CheckCircle2 className="size-4" />
+                <span>Clean diagnostics baseline.</span>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                {diagnostics.map((d) => (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => void openFile(d.file, d.line, d.column)}
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-raised"
+                  >
+                    {d.severity === "error" ? (
+                      <ShieldAlert className="size-3.5 shrink-0 text-danger" />
+                    ) : (
+                      <AlertTriangle className="size-3.5 shrink-0 text-amber" />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-ink">{d.message}</span>
+                    <span className="shrink-0 text-dim">
+                      {d.file}:{d.line}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         ) : bottomTab === "tests" ? (
           <div className="space-y-2 text-mist">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-ink">Workspace Verification Suites (restricted local runner):</p>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={runnerExecuting}
@@ -262,6 +309,17 @@ export function BottomPanel() {
                   className="rounded border border-line bg-void px-2 py-1 text-[11px] text-ink hover:bg-raised disabled:opacity-40"
                 >
                   Run Lint
+                </button>
+                <button
+                  type="button"
+                  disabled={repairRunning}
+                  onClick={() => {
+                    setBottomTab("problems");
+                    void runAutoRepair("npm run typecheck");
+                  }}
+                  className="rounded border border-accent/40 bg-accent/15 px-2 py-1 text-[11px] text-ink hover:bg-accent/25 disabled:opacity-40"
+                >
+                  {repairRunning ? "Repairing..." : "Auto-Repair"}
                 </button>
               </div>
             </div>

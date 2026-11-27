@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 10 — Self-Correction Debugger & Independent Security/Review Loop
+- Built `src/modules/orchestrator/repair-loop.server.ts` enforcing bounded (`MAX_REPAIR_ITERATIONS=3`) reproducible verification -> `debugger` diagnosis & minimal patch -> atomic `ide_change_sets` mutation -> re-verification -> independent `code-review` & security verdict (auto-rolling back patches flagged with critical issues and recording defect learnings into `ide_project_memory`).
+- Mounted authenticated `POST /api/orchestrator/repair` and wired `Auto-Repair with Debugger` triggers + status summary cards in `BottomPanel` (`Problems` & `Tests` tabs).
+- Added integration tests in `src/modules/orchestrator/repair-loop.test.ts` and bounded WASM PGLite test concurrency (`--test-concurrency=2`) in `package.json` (`84/84` tests passing across 18 suites).
+
 ### Milestone 9 — Live Browser Preview & Automated Playwright QA
 - Built `src/modules/browser-tools/qa.server.ts` with strict SSRF target/subresource validation (loopback HTTP preview + public HTTPS + `srcDoc` only, blocking `file://`, `169.254.169.254`, private RFC1918 networks, and dangerous ports) and headless Playwright inspection across desktop (`1280×800`) and mobile (`390×844`) viewports.
 - Added authenticated `POST /api/browser-qa` (`401`/`403`/`400`) and wired `Run QA` button + scorecard (pass/fail, console/page/network counts, desktop/mobile overflow, a11y metrics, screenshot thumbnails) into `RightIntelligencePanel`.

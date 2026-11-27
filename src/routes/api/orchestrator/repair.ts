@@ -1,0 +1,92 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { UnauthorizedError } from "@/lib/auth/verify.server";
+import { getSql } from "@/lib/db";
+import {
+  FileConflictError,
+  ProtectedPathError,
+} from "@/modules/file-system/workspace-writer.server";
+import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import type { RoutingMode } from "@/modules/model-gateway/types";
+import { runSelfCorrectionRepairLoop } from "@/modules/orchestrator/repair-loop.server";
+import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
+import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
+import { requireApiUser } from "@/modules/security/auth-session.server";
+import { PathSecurityError } from "@/modules/security/path-guard";
+import { redactSecrets } from "@/modules/security/redact";
+import {
+  CommandApprovalRequiredError,
+  CommandBlockedError,
+} from "@/modules/terminal/runner.server";
+
+export const Route = createFileRoute("/api/orchestrator/repair")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        let user;
+        try {
+          user = await requireApiUser(request);
+        } catch (err) {
+          if (err instanceof UnauthorizedError) {
+            return Response.json({ ok: false, error: "Authentication required." }, { status: 401 });
+          }
+          return Response.json({ ok: false, error: "Authentication error." }, { status: 500 });
+        }
+
+        const body = (await request.json().catch(() => null)) as {
+          projectId?: string;
+          command?: string;
+          targetFile?: string;
+          routingMode?: RoutingMode;
+          preferredModelId?: string;
+          maxIterations?: number;
+          approved?: boolean;
+        } | null;
+
+        const sql = await getSql();
+        try {
+          const project = await ensureOrchestrationProject(user, body?.projectId, sql);
+          const keys = {
+            openrouterKey: extractOpenRouterByokKey(request),
+            groqKey: process.env.GROQ_API_KEY,
+            geminiKey: process.env.GEMINI_API_KEY,
+          };
+          const report = await runSelfCorrectionRepairLoop({
+            userId: user.id,
+            projectId: project.id,
+            workspaceRoot: process.cwd(),
+            command: body?.command,
+            targetFile: body?.targetFile,
+            routingMode: body?.routingMode,
+            preferredModelId: body?.preferredModelId,
+            maxIterations: body?.maxIterations,
+            approved: body?.approved,
+            keys,
+            sqlOverride: sql,
+          });
+          return Response.json(report);
+        } catch (err) {
+          if (err instanceof ProjectForbiddenError) {
+            return Response.json({ ok: false, error: err.message }, { status: 403 });
+          }
+          if (err instanceof ProjectNotFoundError) {
+            return Response.json({ ok: false, error: err.message }, { status: 404 });
+          }
+          if (
+            err instanceof CommandBlockedError ||
+            err instanceof PathSecurityError ||
+            err instanceof ProtectedPathError
+          ) {
+            return Response.json({ ok: false, error: err.message }, { status: 403 });
+          }
+          if (err instanceof CommandApprovalRequiredError || err instanceof FileConflictError) {
+            return Response.json({ ok: false, error: err.message }, { status: 409 });
+          }
+          return Response.json(
+            { ok: false, error: redactSecrets(err instanceof Error ? err.message : "Auto-repair failed.") },
+            { status: 500 },
+          );
+        }
+      },
+    },
+  },
+});

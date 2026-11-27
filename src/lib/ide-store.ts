@@ -12,6 +12,7 @@ import type { VerificationBreakdown } from "../modules/orchestrator/types.ts";
 import type { ChangeSetRecord } from "../modules/file-system/workspace-writer.server.ts";
 import type { WorkspaceTreeNode, WorkspaceSearchMatch } from "../modules/file-system/workspace-reader.server.ts";
 import type { BrowserQaReport } from "../modules/browser-tools/qa.server.ts";
+import type { AutoRepairReport } from "../modules/orchestrator/repair-loop.server.ts";
 import { uid } from "./utils.ts";
 
 const BYOK_SESSION_KEY = "nexus-openrouter-byok-session";
@@ -182,6 +183,9 @@ interface IdeState {
   browserQaReport: BrowserQaReport | null;
   browserQaRunning: boolean;
   browserQaError: string | null;
+  repairReport: AutoRepairReport | null;
+  repairRunning: boolean;
+  repairError: string | null;
 
   setLeftExplorerOpen: (open: boolean) => void;
   setRightPanelOpen: (open: boolean) => void;
@@ -200,6 +204,7 @@ interface IdeState {
   setPreviewDevice: (device: "desktop" | "tablet" | "mobile") => void;
   setPreviewUrl: (url: string) => void;
   runBrowserQaCheck: (target: { url?: string; srcDoc?: string }) => Promise<BrowserQaReport | null>;
+  runAutoRepair: (command?: string, targetFile?: string) => Promise<AutoRepairReport | null>;
   appendLog: (line: Omit<IdeLogLine, "id" | "timestamp">) => void;
   clearLogs: (channel?: IdeLogLine["channel"]) => void;
 
@@ -300,6 +305,9 @@ export const useIdeStore = create<IdeState>()(
       browserQaReport: null,
       browserQaRunning: false,
       browserQaError: null,
+      repairReport: null,
+      repairRunning: false,
+      repairError: null,
 
       setLeftExplorerOpen: (leftExplorerOpen) => set({ leftExplorerOpen }),
       setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
@@ -1083,6 +1091,55 @@ export const useIdeStore = create<IdeState>()(
           const msg = err instanceof Error ? err.message : "Browser QA network failure.";
           set({ browserQaRunning: false, browserQaError: msg });
           get().appendLog({ channel: "network", level: "error", text: msg });
+          return null;
+        }
+      },
+
+      runAutoRepair: async (command = "npm run typecheck", targetFile) => {
+        const byok = getOpenRouterByokKey();
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        if (byok) headers["x-openrouter-key"] = byok;
+        set({ repairRunning: true, repairError: null });
+        get().appendLog({
+          channel: "build",
+          level: "info",
+          text: `Debugger Agent auto-repair started for "${command}"...`,
+        });
+        try {
+          const res = await fetch("/api/orchestrator/repair", {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+              command,
+              targetFile: targetFile || get().activeTabPath || undefined,
+              routingMode: get().routingMode,
+            }),
+          });
+          const data = (await res.json()) as AutoRepairReport & { error?: string };
+          if (!res.ok || !data.ok) {
+            const msg = data.error || `Auto-repair failed (${res.status}).`;
+            set({ repairRunning: false, repairError: msg });
+            get().appendLog({ channel: "build", level: "error", text: msg });
+            return null;
+          }
+          set({ repairRunning: false, repairReport: data, repairError: null });
+          get().appendLog({
+            channel: "build",
+            level: data.repaired ? "info" : "warn",
+            text: data.summary,
+          });
+          await get().loadChangeSets();
+          const touched = new Set(data.iterations.map((i) => i.targetPath).filter(Boolean) as string[]);
+          for (const tab of get().tabs) {
+            if (touched.has(tab.path)) {
+              await get().openFile(tab.path);
+            }
+          }
+          return data;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Auto-repair network failure.";
+          set({ repairRunning: false, repairError: msg });
+          get().appendLog({ channel: "build", level: "error", text: msg });
           return null;
         }
       },
