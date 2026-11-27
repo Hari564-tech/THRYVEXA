@@ -1,7 +1,7 @@
 # NEXUS IDE — Milestone & Verification Ledger
 
 Repository: `d:\TYC OPUS OPENSOURCE`  
-Active Branch: `feat/nexus-ide-m10`  
+Active Branch: `feat/nexus-ide-m11`  
 Baseline Backup: `main` / `backup/pre-nexus-audit`
 
 ## Milestone Status
@@ -19,6 +19,6 @@ Baseline Backup: `main` / `backup/pre-nexus-audit`
 | **M8** | Restricted Local Companion Runner | **Completed** | Built restricted local runner (`src/modules/terminal/runner.server.ts`) enforcing `classifyCommand` policy, scrubbing env secrets before spawn, redacting `stdout`/`stderr`, capping output/timeouts, parsing `tsc`/generic diagnostics, and recording `ide_audit_logs`; mounted authenticated `/api/runner` (`401`/`403`/`409`) and wired `BottomPanel` Terminal/Problems + `TestingView`; verified `build` (0), `typecheck` (0), `lint` (0), and `npm test` (80/80 pass across 18 suites) | — |
 | **M9** | Live Browser Preview & Playwright QA | **Completed** | Built SSRF-guarded Playwright QA engine (`src/modules/browser-tools/qa.server.ts`) blocking `file://`, metadata IPs, private LAN IPs, and non-loopback HTTP while auditing desktop (`1280×800`) + mobile (`390×844`) horizontal overflow, DOM visibility, console/page/network errors, basic a11y checks, and visual JPEG thumbnails; mounted `/api/browser-qa` (`401`/`403`/`400`) and wired live Preview QA scorecard into `RightIntelligencePanel`; verified `build`, `typecheck`, `lint`, and `npm test` (`82/82` pass) | — |
 | **M10** | Self-Correction, Testing & Code Review Engine | **Completed** | Built bounded (`MAX_REPAIR_ITERATIONS=3`) self-correction loop (`src/modules/orchestrator/repair-loop.server.ts`) running real verification checks -> invoking `debugger` agent with scoped defect memory -> applying atomic `ide_change_sets` patches -> re-verifying -> running independent `code-review`/`security` gate (auto-rolling back on critical findings & persisting defect memory on pass); mounted `/api/orchestrator/repair` (`401`/`403`/`409`) and wired `BottomPanel` Problems/Tests auto-repair controls; verified `build`, `typecheck`, `lint`, and `npm test` (`84/84` pass with `--test-concurrency=2`) | — |
-| **M11** | Custom Agent Builder, MCP Tools & GitHub Sync | **In Progress** | `gh` CLI authenticated locally | Add custom agent builder UI, MCP `tools/list`+`call`, Git commit/PR UI |
-| **M12** | Zero-Budget Cloudflare Deployment Center | Pending | — | Add Cloudflare Pages/Workers config checks & health probes |
+| **M11** | Custom Agent Builder, MCP Tools & GitHub Sync | **Completed** | Built DB-backed custom agent builder (`src/modules/agents/custom-agents.server.ts` with version history in `ide_agents`/`ide_agent_versions`/`ide_agent_tool_permissions` & cross-user `403` isolation), SSRF-guarded JSON-RPC MCP client (`src/modules/integrations/mcp-client.server.ts` for `initialize` + `tools/list` + approval-gated `tools/call`), and local Git/GitHub CLI sync (`src/modules/git/git.server.ts` with protected path blocks & approval-gated push/PR); mounted `/api/agents/custom`, `/api/mcp/tools`, `/api/git` and wired UI components (`CustomAgentBuilder`, `GitSyncPanel`, `SettingsDialog` MCP tools inspector); verified `build`, `typecheck`, `lint`, and `npm test` (`87/87` pass) | — |
+| **M12** | Zero-Budget Cloudflare Deployment Center | **In Progress** | Zero-budget Supabase + Vite build ready | Add Cloudflare Pages/Workers config checks & health probes |
 | **M13** | Public Beta Acceptance Verification (TEST 1–20) | Pending | — | Full security audit, automated acceptance suite, Windsurf review prep |

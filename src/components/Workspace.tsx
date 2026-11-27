@@ -26,6 +26,8 @@ import {
   SkillsExplorerView,
   TestingView,
 } from "./ide/IdeFeatureViews";
+import { CustomAgentBuilder } from "./ide/CustomAgentBuilder";
+import { GitSyncPanel } from "./ide/GitSyncPanel";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
 import { TopNav } from "./ide/TopNav";
 
@@ -97,11 +99,25 @@ export function Workspace() {
         {view === "crew" && <CrewRoom />}
         {view === "group" && <GroupRoom />}
         {view === "projects" && <ProjectsView />}
-        {view === "agents" && <AgentsDirectoryView />}
+        {view === "agents" && (
+          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <AgentsDirectoryView />
+            <div className="mx-auto w-full max-w-6xl px-6 pb-8">
+              <CustomAgentBuilder />
+            </div>
+          </div>
+        )}
         {view === "marketplace" && <MarketplaceView />}
         {view === "models" && <ModelsGatewayView />}
         {view === "skills" && <SkillsExplorerView />}
-        {view === "github" && <GitHubPanelView />}
+        {view === "github" && (
+          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <GitHubPanelView />
+            <div className="mx-auto w-full max-w-6xl px-6 pb-8">
+              <GitSyncPanel />
+            </div>
+          </div>
+        )}
         {view === "testing" && <TestingView />}
         {view === "deployment" && <DeploymentView />}
         {view === "analytics" && <AnalyticsView />}

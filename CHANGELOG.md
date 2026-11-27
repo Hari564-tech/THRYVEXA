@@ -2,6 +2,12 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 11 — Custom Agent Builder, Live MCP Tool Discovery & Git/GitHub Sync
+- Built `src/modules/agents/custom-agents.server.ts` & `/api/agents/custom` with persistent versioned custom agents (`ide_agents`, `ide_agent_versions`, `ide_agent_tool_permissions`), built-in slug collision protection, and strict per-user `403` ownership isolation.
+- Built `src/modules/integrations/mcp-client.server.ts` & `/api/mcp/tools` supporting SSRF-guarded HTTPS JSON-RPC `initialize`, `tools/list`, and human-approved (`409` gated) `tools/call`; updated `SettingsDialog.tsx` MCP section to list & display discovered server tools.
+- Built `src/modules/git/git.server.ts` & `/api/git` reading real Git status/diff/PR state and supporting safe local commits (blocking `.env`/`.git`/`.grok`) plus approval-gated pushes/PR creation; added `CustomAgentBuilder.tsx` and `GitSyncPanel.tsx` into `Workspace.tsx`.
+- Added integration/security tests in `src/modules/agents/custom-agents.test.ts` (`87/87` tests passing across 18 suites).
+
 ### Milestone 10 — Self-Correction Debugger & Independent Security/Review Loop
 - Built `src/modules/orchestrator/repair-loop.server.ts` enforcing bounded (`MAX_REPAIR_ITERATIONS=3`) reproducible verification -> `debugger` diagnosis & minimal patch -> atomic `ide_change_sets` mutation -> re-verification -> independent `code-review` & security verdict (auto-rolling back patches flagged with critical issues and recording defect learnings into `ide_project_memory`).
 - Mounted authenticated `POST /api/orchestrator/repair` and wired `Auto-Repair with Debugger` triggers + status summary cards in `BottomPanel` (`Problems` & `Tests` tabs).

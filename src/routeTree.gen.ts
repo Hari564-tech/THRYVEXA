@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiBrowserQaRouteImport } from './routes/api/browser-qa'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiGitRouteImport } from './routes/api/git'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
 import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
@@ -20,9 +21,11 @@ import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiRunnerRouteImport } from './routes/api/runner'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
+import { Route as ApiAgentsCustomRouteImport } from './routes/api/agents/custom'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
+import { Route as ApiMcpToolsRouteImport } from './routes/api/mcp/tools'
 import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestrator/repair'
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
@@ -46,6 +49,11 @@ const ApiBrowserQaRoute = ApiBrowserQaRouteImport.update({
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGitRoute = ApiGitRouteImport.update({
+  id: '/api/git',
+  path: '/api/git',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiHealthRoute = ApiHealthRouteImport.update({
@@ -83,6 +91,11 @@ const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   path: '/api/workspace',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAgentsCustomRoute = ApiAgentsCustomRouteImport.update({
+  id: '/api/agents/custom',
+  path: '/api/agents/custom',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -96,6 +109,11 @@ const ApiContextMemoryRoute = ApiContextMemoryRouteImport.update({
 const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
   id: '/api/gateway/openrouter',
   path: '/api/gateway/openrouter',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMcpToolsRoute = ApiMcpToolsRouteImport.update({
+  id: '/api/mcp/tools',
+  path: '/api/mcp/tools',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiOrchestratorRepairRoute = ApiOrchestratorRepairRouteImport.update({
@@ -124,6 +142,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
@@ -131,9 +150,11 @@ export interface FileRoutesByFullPath {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -144,6 +165,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
@@ -151,9 +173,11 @@ export interface FileRoutesByTo {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -165,6 +189,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRoute
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
@@ -172,9 +197,11 @@ export interface FileRoutesById {
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/workspace': typeof ApiWorkspaceRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
@@ -187,6 +214,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/git'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
@@ -194,9 +222,11 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/runner'
     | '/api/workspace'
+    | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/gateway/openrouter'
+    | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -207,6 +237,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/git'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
@@ -214,9 +245,11 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/runner'
     | '/api/workspace'
+    | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/gateway/openrouter'
+    | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -227,6 +260,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/git'
     | '/api/health'
     | '/api/ide-files'
     | '/api/ide-status'
@@ -234,9 +268,11 @@ export interface FileRouteTypes {
     | '/api/projects'
     | '/api/runner'
     | '/api/workspace'
+    | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/gateway/openrouter'
+    | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
@@ -248,6 +284,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ApiBrowserQaRoute: typeof ApiBrowserQaRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiGitRoute: typeof ApiGitRoute
   ApiHealthRoute: typeof ApiHealthRoute
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
@@ -255,9 +292,11 @@ export interface RootRouteChildren {
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiRunnerRoute: typeof ApiRunnerRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
+  ApiAgentsCustomRoute: typeof ApiAgentsCustomRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiContextMemoryRoute: typeof ApiContextMemoryRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
+  ApiMcpToolsRoute: typeof ApiMcpToolsRoute
   ApiOrchestratorRepairRoute: typeof ApiOrchestratorRepairRoute
   ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
 }
@@ -290,6 +329,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/git': {
+      id: '/api/git'
+      path: '/api/git'
+      fullPath: '/api/git'
+      preLoaderRoute: typeof ApiGitRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/health': {
@@ -341,6 +387,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiWorkspaceRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/agents/custom': {
+      id: '/api/agents/custom'
+      path: '/api/agents/custom'
+      fullPath: '/api/agents/custom'
+      preLoaderRoute: typeof ApiAgentsCustomRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -360,6 +413,13 @@ declare module '@tanstack/react-router' {
       path: '/api/gateway/openrouter'
       fullPath: '/api/gateway/openrouter'
       preLoaderRoute: typeof ApiGatewayOpenrouterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mcp/tools': {
+      id: '/api/mcp/tools'
+      path: '/api/mcp/tools'
+      fullPath: '/api/mcp/tools'
+      preLoaderRoute: typeof ApiMcpToolsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/orchestrator/repair': {
@@ -421,6 +481,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ApiBrowserQaRoute: ApiBrowserQaRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiGitRoute: ApiGitRoute,
   ApiHealthRoute: ApiHealthRoute,
   ApiIdeFilesRoute: ApiIdeFilesRoute,
   ApiIdeStatusRoute: ApiIdeStatusRoute,
@@ -428,9 +489,11 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiRunnerRoute: ApiRunnerRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
+  ApiAgentsCustomRoute: ApiAgentsCustomRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiContextMemoryRoute: ApiContextMemoryRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
+  ApiMcpToolsRoute: ApiMcpToolsRoute,
   ApiOrchestratorRepairRoute: ApiOrchestratorRepairRoute,
   ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,
 }

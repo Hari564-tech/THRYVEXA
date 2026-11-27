@@ -328,6 +328,9 @@ function McpSection() {
   const [showToken, setShowToken] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [discoveredTools, setDiscoveredTools] = useState<
+    Record<string, { name: string; description: string }[]>
+  >({});
 
   async function testServer(id: string, endpoint: string, secret: string) {
     setBusy(id);
@@ -339,6 +342,34 @@ function McpSection() {
       const message = err instanceof Error ? err.message : "The server did not respond.";
       markServer(id, "error", message);
       setError(message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function inspectTools(id: string, endpoint: string, secret: string) {
+    setBusy(`tools-${id}`);
+    setError("");
+    try {
+      const res = await fetch("/api/mcp/tools", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "list", url: endpoint, token: secret }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        serverName?: string;
+        tools?: { name: string; description: string }[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setError(data.error || "Sign in or verify MCP endpoint supports JSON-RPC tools/list.");
+        return;
+      }
+      setDiscoveredTools((prev) => ({ ...prev, [id]: data.tools ?? [] }));
+      toast.success(`Listed ${(data.tools ?? []).length} MCP tools from ${data.serverName || endpoint}`);
+    } catch {
+      setError("Failed to query /api/mcp/tools.");
     } finally {
       setBusy(null);
     }
@@ -446,6 +477,14 @@ function McpSection() {
                     <RefreshCw className={cn("size-4", busy === server.id && "animate-spin")} />
                   </Button>
                   <Button
+                    variant="subtle"
+                    size="sm"
+                    disabled={busy === `tools-${server.id}`}
+                    onClick={() => void inspectTools(server.id, server.url, server.token)}
+                  >
+                    {busy === `tools-${server.id}` ? "Listing..." : "Tools"}
+                  </Button>
+                  <Button
                     variant="ghost"
                     size="iconSm"
                     aria-label={`Remove ${server.name}`}
@@ -455,6 +494,19 @@ function McpSection() {
                   </Button>
                 </div>
               </div>
+              {discoveredTools[server.id]?.length ? (
+                <div className="mt-2 space-y-1 border-t border-line pt-2 text-[11px] text-mist">
+                  <div className="font-mono text-[10px] text-dim uppercase">
+                    Discovered Tools ({discoveredTools[server.id].length})
+                  </div>
+                  {discoveredTools[server.id].slice(0, 6).map((t) => (
+                    <div key={t.name} className="truncate font-mono">
+                      <span className="text-ink">{t.name}</span>
+                      {t.description ? ` — ${t.description}` : ""}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </li>
           ))}
         </ul>
