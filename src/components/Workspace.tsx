@@ -101,7 +101,7 @@ export function Workspace() {
         {view === "group" && <GroupRoom />}
         {view === "projects" && <ProjectsView />}
         {view === "agents" && (
-          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="custom-scroll min-h-0 flex-1 overflow-y-auto">
             <AgentsDirectoryView />
             <div className="mx-auto w-full max-w-6xl px-6 pb-8">
               <CustomAgentBuilder />
@@ -112,7 +112,7 @@ export function Workspace() {
         {view === "models" && <ModelsGatewayView />}
         {view === "skills" && <SkillsExplorerView />}
         {view === "github" && (
-          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="custom-scroll min-h-0 flex-1 overflow-y-auto">
             <GitHubPanelView />
             <div className="mx-auto w-full max-w-6xl px-6 pb-8">
               <GitSyncPanel />
@@ -121,7 +121,7 @@ export function Workspace() {
         )}
         {view === "testing" && <TestingView />}
         {view === "deployment" && (
-          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="custom-scroll min-h-0 flex-1 overflow-y-auto">
             <DeploymentView />
             <div className="mx-auto w-full max-w-6xl px-6 pb-8">
               <DeployReadinessPanel />

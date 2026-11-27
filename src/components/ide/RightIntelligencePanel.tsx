@@ -168,7 +168,7 @@ export function RightIntelligencePanel() {
                     </div>
                     <p className="text-xs leading-relaxed text-mist">
                       Ask a question, explain an open file, or generate code/HTML using configured server models
-                      (Groq / Gemini) with automatic local fallback. Multi-agent server DAG execution activates in Milestone 5.
+                      (Groq / Gemini) with automatic local fallback. Multi-agent server DAG execution streams live in Plan/Activity.
                     </p>
                   </div>
                 ) : (

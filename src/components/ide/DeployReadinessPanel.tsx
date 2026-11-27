@@ -105,7 +105,8 @@ export function DeployReadinessPanel() {
             <span>Zero-Budget Deployment Readiness ({report ? `${report.readyScore}%` : "Checking..."})</span>
           </div>
           <p className="text-xs text-mist">
-            Validates built Nitro/static bundle, `wrangler.toml`, Supabase RLS (`auth.uid()`), `.env.example`, and zero leaked secrets.
+            Validates built Nitro/static bundle, <code>wrangler.toml</code>, Supabase RLS (<code>auth.uid()</code>),{" "}
+            <code>.env.example</code>, and zero leaked secrets.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -200,7 +201,7 @@ export function DeployReadinessPanel() {
         <div className="space-y-2 rounded-xl border border-line bg-panel p-4">
           <div className="flex items-center gap-2 text-xs font-semibold text-ink">
             <Activity className="size-3.5 text-accent" />
-            <span>Live `/api/health` Endpoint Probe</span>
+            <span>Live /api/health Endpoint Probe</span>
           </div>
           <div className="flex gap-2">
             <input

@@ -19,29 +19,20 @@ async function ensureLocalMonaco(): Promise<MonacoComponents> {
   }
   if (monacoLoadPromise) return monacoLoadPromise;
   monacoLoadPromise = (async () => {
-    const [monaco, reactMonaco, editorWorker, jsonWorker, cssWorker, htmlWorker, tsWorker] =
-      await Promise.all([
-        import("monaco-editor"),
-        import("@monaco-editor/react"),
-        import("monaco-editor/editor/editor.worker?worker"),
-        import("monaco-editor/language/json/json.worker?worker"),
-        import("monaco-editor/language/css/css.worker?worker"),
-        import("monaco-editor/language/html/html.worker?worker"),
-        import("monaco-editor/language/typescript/ts.worker?worker"),
-      ]);
+    const [monaco, reactMonaco, editorWorker] = await Promise.all([
+      import("monaco-editor"),
+      import("@monaco-editor/react"),
+      import("monaco-editor/editor/editor.worker?worker"),
+    ]);
 
     const g = globalThis as typeof globalThis & {
       MonacoEnvironment?: {
-        getWorker: (_workerId: string, label: string) => Worker;
+        getWorker: () => Worker;
       };
     };
 
     g.MonacoEnvironment = {
-      getWorker(_workerId: string, label: string) {
-        if (label === "json") return new jsonWorker.default();
-        if (label === "css" || label === "scss" || label === "less") return new cssWorker.default();
-        if (label === "html" || label === "handlebars" || label === "razor") return new htmlWorker.default();
-        if (label === "typescript" || label === "javascript") return new tsWorker.default();
+      getWorker() {
         return new editorWorker.default();
       },
     };

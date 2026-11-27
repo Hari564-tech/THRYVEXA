@@ -168,10 +168,10 @@ export function MarketplaceView() {
   return (
     <ViewFrame
       title="Agent Templates & Marketplace"
-      subtitle="Built-in, audited NEXUS agent blueprints ready locally. External unverified downloads are intentionally omitted until Milestone 11."
+      subtitle="Built-in, audited NEXUS agent blueprints and DB-backed Custom Agent Builder ready locally."
     >
       <div className="rounded-xl border border-line bg-panel p-4 text-xs text-mist">
-        Notice: Custom Agent Builder CRUD & verified local template cloning ship in <strong className="text-ink">Milestone 11</strong>.
+        Create and version DB-backed Custom Agents under <strong className="text-ink">Agents</strong>, with strict per-user isolation and tool permissions.
         No simulated marketplace installers are included. Below are the 15 operational specifications currently registered in <code className="text-ink">src/modules/agents/catalog.ts</code>.
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -526,7 +526,7 @@ export function GitHubPanelView() {
   return (
     <ViewFrame
       title="Git & GitHub Repository State"
-      subtitle="Live repository branch and working tree status. Interactive commit/PR sync and remote push approvals ship in Milestone 11."
+      subtitle="Live repository branch, changed files, local commits, and approval-gated GitHub pushes/PRs."
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-panel p-4">
@@ -674,7 +674,7 @@ export function DeploymentView() {
   return (
     <ViewFrame
       title="Deployment Center (Zero-Budget Beta Target)"
-      subtitle="Cloudflare Pages / Workers & Supabase free-tier readiness. Live provider publish actions require user Cloudflare authorization in Milestone 12."
+      subtitle="Cloudflare Pages / Workers & Supabase free-tier readiness, secret scanning, and live /api/health probe. Live publish requires explicit Cloudflare authorization."
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-panel p-4">
@@ -698,7 +698,7 @@ export function DeploymentView() {
             <Rocket className="size-4 text-ok" />
             <span>Cloudflare Free Adapter</span>
           </div>
-          <div className="mt-1.5 text-sm font-semibold text-mist">Scheduled for Milestone 12</div>
+          <div className="mt-1.5 text-sm font-semibold text-ok">Cloudflare Free Ready (wrangler.toml)</div>
         </div>
       </div>
 

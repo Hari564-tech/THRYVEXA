@@ -2,6 +2,11 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 13 — Public Beta Acceptance Verification & Docs Sync
+- Synced `README.md`, `ARCHITECTURE.md`, `SECURITY.md`, `DATABASE.md`, `PROGRESS.md`, and UI copy across `IdeFeatureViews.tsx` and `RightIntelligencePanel.tsx` for Public Beta (`M0`–`M13`).
+- Simplified `MonacoPane.tsx` to boot with the lightweight `editor.worker` bundle (~340 KB) for fast file opening and lower client/build memory usage; fixed block scroll container alignment in `Workspace.tsx` (`agents`, `github`, `deployment`) and inline code formatting in `DeployReadinessPanel.tsx`.
+- Verified static `git grep` secret scan (`0` leaked patterns), `npm run build` (0), `npm run typecheck` (0), `npm run lint` (0), `npm test` (`89/89` pass across 18 suites), and full live built-preview Playwright E2E acceptance checks across desktop (`1280×800`) and mobile (`390×844`) with zero console, page, or 5xx errors.
+
 ### Milestone 12 — Zero-Budget Cloudflare Pages/Workers & Supabase Deployment Center
 - Added `wrangler.toml` for Cloudflare Pages Free Tier (`nodejs_compat`, `.vercel/output/static`) and `docs/DEPLOYMENT.md` covering zero-budget local/cloud parity and instant rollback procedures.
 - Built `src/modules/deploy/readiness.server.ts` & `/api/deploy/readiness` to inspect production Nitro/static outputs, `wrangler.toml`, Supabase RLS (`auth.uid()` + `can_access_project`), `.env.example` parity, live source secret leak scanning, live `/api/health` latency probes, and approval-gated release preflight (`409`/`412`).
