@@ -2,6 +2,12 @@
 
 ## Unreleased (NEXUS IDE Evolution)
 
+### Milestone 12 — Zero-Budget Cloudflare Pages/Workers & Supabase Deployment Center
+- Added `wrangler.toml` for Cloudflare Pages Free Tier (`nodejs_compat`, `.vercel/output/static`) and `docs/DEPLOYMENT.md` covering zero-budget local/cloud parity and instant rollback procedures.
+- Built `src/modules/deploy/readiness.server.ts` & `/api/deploy/readiness` to inspect production Nitro/static outputs, `wrangler.toml`, Supabase RLS (`auth.uid()` + `can_access_project`), `.env.example` parity, live source secret leak scanning, live `/api/health` latency probes, and approval-gated release preflight (`409`/`412`).
+- Built `src/components/ide/DeployReadinessPanel.tsx` and mounted it inside `Workspace.tsx` (`deployment` view).
+- Added unit/security tests in `src/modules/deploy/readiness.test.ts` (`89/89` tests passing).
+
 ### Milestone 11 — Custom Agent Builder, Live MCP Tool Discovery & Git/GitHub Sync
 - Built `src/modules/agents/custom-agents.server.ts` & `/api/agents/custom` with persistent versioned custom agents (`ide_agents`, `ide_agent_versions`, `ide_agent_tool_permissions`), built-in slug collision protection, and strict per-user `403` ownership isolation.
 - Built `src/modules/integrations/mcp-client.server.ts` & `/api/mcp/tools` supporting SSRF-guarded HTTPS JSON-RPC `initialize`, `tools/list`, and human-approved (`409` gated) `tools/call`; updated `SettingsDialog.tsx` MCP section to list & display discovered server tools.

@@ -1,0 +1,14 @@
+# Cloudflare Pages / Workers Configuration for NEXUS IDE (Free Tier)
+# Note: Static + edge assets deploy cleanly on Cloudflare Pages without paid compute plans.
+name = "nexus-ide"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = ".vercel/output/static"
+
+[vars]
+NODE_ENV = "production"
+# Set secrets via Cloudflare Pages Dashboard or `wrangler secret put` — NEVER commit keys here:
+# - DATABASE_URL (Supabase PostgreSQL connection string)
+# - BETTER_AUTH_SECRET
+# - BETTER_AUTH_URL
+# - Optional shared fallback keys: OPENROUTER_API_KEY / GROQ_API_KEY / GEMINI_API_KEY

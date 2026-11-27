@@ -27,6 +27,7 @@ import {
   TestingView,
 } from "./ide/IdeFeatureViews";
 import { CustomAgentBuilder } from "./ide/CustomAgentBuilder";
+import { DeployReadinessPanel } from "./ide/DeployReadinessPanel";
 import { GitSyncPanel } from "./ide/GitSyncPanel";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
 import { TopNav } from "./ide/TopNav";
@@ -119,7 +120,14 @@ export function Workspace() {
           </div>
         )}
         {view === "testing" && <TestingView />}
-        {view === "deployment" && <DeploymentView />}
+        {view === "deployment" && (
+          <div className="custom-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <DeploymentView />
+            <div className="mx-auto w-full max-w-6xl px-6 pb-8">
+              <DeployReadinessPanel />
+            </div>
+          </div>
+        )}
         {view === "analytics" && <AnalyticsView />}
       </div>
 

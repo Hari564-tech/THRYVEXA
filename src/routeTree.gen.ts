@@ -24,6 +24,7 @@ import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAgentsCustomRouteImport } from './routes/api/agents/custom'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
+import { Route as ApiDeployReadinessRouteImport } from './routes/api/deploy/readiness'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
 import { Route as ApiMcpToolsRouteImport } from './routes/api/mcp/tools'
 import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestrator/repair'
@@ -106,6 +107,11 @@ const ApiContextMemoryRoute = ApiContextMemoryRouteImport.update({
   path: '/api/context/memory',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiDeployReadinessRoute = ApiDeployReadinessRouteImport.update({
+  id: '/api/deploy/readiness',
+  path: '/api/deploy/readiness',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
   id: '/api/gateway/openrouter',
   path: '/api/gateway/openrouter',
@@ -153,6 +159,7 @@ export interface FileRoutesByFullPath {
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
@@ -176,6 +183,7 @@ export interface FileRoutesByTo {
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
@@ -200,6 +208,7 @@ export interface FileRoutesById {
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
@@ -225,6 +234,7 @@ export interface FileRouteTypes {
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
@@ -248,6 +258,7 @@ export interface FileRouteTypes {
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
@@ -271,6 +282,7 @@ export interface FileRouteTypes {
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
@@ -295,6 +307,7 @@ export interface RootRouteChildren {
   ApiAgentsCustomRoute: typeof ApiAgentsCustomRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiContextMemoryRoute: typeof ApiContextMemoryRoute
+  ApiDeployReadinessRoute: typeof ApiDeployReadinessRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
   ApiMcpToolsRoute: typeof ApiMcpToolsRoute
   ApiOrchestratorRepairRoute: typeof ApiOrchestratorRepairRoute
@@ -408,6 +421,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiContextMemoryRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/deploy/readiness': {
+      id: '/api/deploy/readiness'
+      path: '/api/deploy/readiness'
+      fullPath: '/api/deploy/readiness'
+      preLoaderRoute: typeof ApiDeployReadinessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/gateway/openrouter': {
       id: '/api/gateway/openrouter'
       path: '/api/gateway/openrouter'
@@ -492,6 +512,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAgentsCustomRoute: ApiAgentsCustomRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiContextMemoryRoute: ApiContextMemoryRoute,
+  ApiDeployReadinessRoute: ApiDeployReadinessRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
   ApiMcpToolsRoute: ApiMcpToolsRoute,
   ApiOrchestratorRepairRoute: ApiOrchestratorRepairRoute,
