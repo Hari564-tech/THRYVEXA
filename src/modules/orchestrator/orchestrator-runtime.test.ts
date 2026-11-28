@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { listChangeSets } from "../file-system/workspace-writer.server.ts";
 import { ProjectForbiddenError } from "../projects/projects.server.ts";
 import { continueAutonomousExecution, startAutonomousOrchestration } from "./engine.server.ts";
 import { ensureOrchestrationProject, getRunSnapshotForUser, updateTaskState } from "./runs.server.ts";
@@ -116,4 +118,127 @@ test("orchestrator decomposes goal, enforces approval gate, resumes on approval,
   assert.ok(snapshot2.events.length >= 5);
 
   await pg.close();
+});
+
+test("orchestrator executes real workspace file writes with ide_change_sets rollback and real testing verification", async (t) => {
+  const pg = new PGlite();
+  await pg.waitReady;
+  const tempRoot = mkdtempSync(join(tmpdir(), "nexus-orch-exec-"));
+  t.after(async () => {
+    await pg.close();
+    rmSync(tempRoot, { recursive: true, force: true });
+  });
+
+  const repoRoot = process.cwd();
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+
+  const sql = {
+    query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {
+      const res = await pg.query<T>(text, params);
+      return res.rows;
+    },
+  };
+
+  const user = { id: "user_exec_1", email: "exec@nexus.local", name: "Exec" };
+  const project = await ensureOrchestrationProject(user, null, sql);
+  writeFileSync(
+    join(tempRoot, "package.json"),
+    JSON.stringify({ name: "orch-exec-lab", scripts: { test: "node --check src/math.mjs" } }),
+    "utf8",
+  );
+
+  const mockFetch = (async (_url: string, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body || "{}"));
+    const sys = String(body?.messages?.[0]?.content || "");
+    if (sys.includes("Supervisor Agent of NEXUS IDE")) {
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                complexity: "low",
+                planSummary: "Create helper module and verify cleanly",
+                tasks: [
+                  {
+                    id: "t1",
+                    title: "Create math helper",
+                    description: "Write src/math.mjs exporting add()",
+                    assignedAgent: "backend",
+                    dependsOn: [],
+                    writePaths: ["src/math.mjs"],
+                  },
+                  {
+                    id: "t2",
+                    title: "Syntax verify math helper",
+                    description: "Verify src/math.mjs via node --check",
+                    assignedAgent: "testing",
+                    dependsOn: ["t1"],
+                    writePaths: [],
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 90, completion_tokens: 60 },
+      });
+    }
+
+    if (sys.includes("Backend Developer Agent")) {
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: "Implemented src/math.mjs exporting add(a, b).",
+                files: [
+                  {
+                    path: "src/math.mjs",
+                    content: "export function add(a, b) {\n  return a + b;\n}\n",
+                  },
+                ],
+              }),
+            },
+          },
+        ],
+        usage: { prompt_tokens: 70, completion_tokens: 45 },
+      });
+    }
+
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              summary: "Verified generated syntax using restricted npm test runner.",
+              verifyCommand: "npm test",
+            }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 60, completion_tokens: 30 },
+    });
+  }) as typeof fetch;
+
+  const snap = await startAutonomousOrchestration({
+    user,
+    projectId: project.id,
+    instruction: "Create and verify math module",
+    routingMode: "smart",
+    keys: { groqKey: "gsk_test1234567890" },
+    workspaceRoot: tempRoot,
+    sqlOverride: sql,
+    fetchImpl: mockFetch,
+  });
+
+  assert.equal(snap.run.status, "completed", JSON.stringify(snap.tasks.map((t) => ({ a: t.assignedAgent, s: t.status, st: t.verificationStage, e: t.error, r: t.resultSummary }))));
+  assert.equal(snap.tasks[0]?.verificationStage, "executed");
+  assert.equal(snap.tasks[1]?.verificationStage, "verified");
+  assert.ok(readFileSync(join(tempRoot, "src", "math.mjs"), "utf8").includes("return a + b;"));
+
+  const cs = await listChangeSets(user.id, project.id, sql);
+  assert.equal(cs.length, 1);
+  assert.equal(cs[0]?.agentId, "backend");
 });

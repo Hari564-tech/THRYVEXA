@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { findSpecializedAgent, SPECIALIZED_AGENTS } from "../agents/catalog.ts";
 import { AgentIdSchema, type SpecializedAgentId } from "../agents/types.ts";
 import { listWorkspaceTree, readWorkspaceFile } from "../file-system/workspace-reader.server.ts";
+import { writeWorkspaceFileMutation } from "../file-system/workspace-writer.server.ts";
 import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
 import type { RoutingMode } from "../model-gateway/types.ts";
 import {
@@ -11,6 +14,7 @@ import {
 } from "../project-context/context.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
+import { runRestrictedCommand } from "../terminal/runner.server.ts";
 import { isBudgetExhausted, scheduleReadyTasks, validateTaskGraph } from "./dag.ts";
 import {
   appendExecutionEvent,
@@ -603,11 +607,22 @@ export async function continueAutonomousExecution(opts: {
         }).catch(() => ({ contextBlock: "" }));
 
         const startedAt = Date.now();
+        const canProposeFiles =
+          task.writePaths.length > 0 &&
+          ["frontend", "backend", "database", "ui-ux", "debugger", "documentation", "architect"].includes(
+            task.assignedAgent,
+          );
+        const toolDirective = canProposeFiles
+          ? `If creating or updating workspace files, return valid JSON: {"summary":"what changed","files":[{"path":"relative/path.ts","content":"full file content"}]}. Allowed write paths: ${task.writePaths.join(", ")}. Otherwise return a focused engineering artifact.`
+          : task.assignedAgent === "testing"
+            ? 'You may return valid JSON {"summary":"test notes","verifyCommand":"optional safe command like npm run typecheck"} or a focused verification summary.'
+            : "Respond with a focused, concrete engineering artifact referencing exact files, schemas, or checks.";
+
         const completion = await executeGatewayCompletion({
           messages: [
             {
               role: "system",
-              content: `${agent.systemPrompt}\n\nRespond with a focused, concrete engineering artifact referencing exact files, schemas, or checks.`,
+              content: `${agent.systemPrompt}\n\n${toolDirective}`,
             },
             {
               role: "user",
@@ -675,11 +690,127 @@ export async function continueAutonomousExecution(opts: {
           sql,
         );
 
-        const safeSummary = redactSecrets(completion.text.trim()).slice(0, 4000);
+        const parsedAction = extractJsonPayload(completion.text);
+        const writtenFiles: { path: string; changeSetId: string }[] = [];
+        const writeErrors: string[] = [];
+
+        if (canProposeFiles && Array.isArray(parsedAction?.files)) {
+          const candidates = parsedAction.files.slice(0, 4);
+          for (const item of candidates) {
+            if (!item || typeof item !== "object") continue;
+            const fileObj = item as { path?: unknown; content?: unknown };
+            if (typeof fileObj.path !== "string" || typeof fileObj.content !== "string") continue;
+            const rel = fileObj.path.trim().replace(/^\/+/, "");
+            if (!rel || fileObj.content.length > 128_000) continue;
+            const allowedByTask = task.writePaths.some((wp) => {
+              const cleanWp = wp.trim().replace(/\/+$/, "");
+              return rel === cleanWp || rel.startsWith(`${cleanWp}/`);
+            });
+            if (!allowedByTask && !approvedSet.has(task.id)) {
+              writeErrors.push(`Skipped undeclared write path "${rel}"`);
+              continue;
+            }
+            try {
+              const mutation = await writeWorkspaceFileMutation({
+                userId: opts.userId,
+                projectId: run.projectId,
+                workspaceRoot,
+                path: rel,
+                content: fileObj.content,
+                agentId: task.assignedAgent,
+                runId: run.id,
+                taskId: task.id,
+                sqlOverride: sql,
+              });
+              writtenFiles.push({ path: mutation.file.path, changeSetId: mutation.changeSet.id });
+            } catch (err) {
+              writeErrors.push(redactSecrets(err instanceof Error ? err.message : `Failed writing ${rel}`));
+            }
+          }
+        }
+
+        let verifyRunSummary = "";
+        let verifyPassed: boolean | null = null;
+        if (task.assignedAgent === "testing") {
+          let rawCmd =
+            typeof parsedAction?.verifyCommand === "string" && parsedAction.verifyCommand.trim()
+              ? parsedAction.verifyCommand.trim()
+              : "";
+          if (!rawCmd && existsSync(join(workspaceRoot, "package.json"))) {
+            try {
+              const pkg = JSON.parse(readFileSync(join(workspaceRoot, "package.json"), "utf8")) as {
+                scripts?: Record<string, string>;
+              };
+              if (pkg.scripts?.typecheck) rawCmd = "npm run typecheck";
+              else if (pkg.scripts?.test) rawCmd = "npm test";
+            } catch {
+              /* ignore malformed package.json */
+            }
+          }
+          if (rawCmd) {
+            try {
+              const checkRes = await runRestrictedCommand({
+                workspaceRoot,
+                command: rawCmd,
+                timeoutMs: 30_000,
+              });
+              verifyPassed = checkRes.ok;
+              verifyRunSummary = checkRes.ok
+                ? `Verified via \`${rawCmd}\` (${checkRes.durationMs}ms).`
+                : `Verification \`${rawCmd}\` failed: ${redactSecrets(`${checkRes.stderr}\n${checkRes.stdout}`).slice(0, 300)}`;
+            } catch (err) {
+              verifyPassed = false;
+              verifyRunSummary = redactSecrets(err instanceof Error ? err.message : "Verification blocked.");
+            }
+          }
+        }
+
+        const baseText =
+          typeof parsedAction?.summary === "string" && parsedAction.summary.trim()
+            ? parsedAction.summary.trim()
+            : completion.text.trim();
+        const extraNotes = [
+          writtenFiles.length > 0 ? `Applied writes: ${writtenFiles.map((w) => w.path).join(", ")}` : "",
+          verifyRunSummary,
+          writeErrors.length > 0 ? `Write notes: ${writeErrors.join("; ")}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        const safeSummary = redactSecrets([baseText, extraNotes].filter(Boolean).join("\n\n")).slice(0, 4000);
+
+        if (verifyPassed === false) {
+          task.status = "failed";
+          task.verificationStage = "failed";
+          task.resultSummary = safeSummary;
+          task.error = verifyRunSummary;
+          await updateTaskState(
+            task.id,
+            { status: "failed", verificationStage: "failed", resultSummary: safeSummary, error: task.error },
+            sql,
+          );
+          const failEv = await appendExecutionEvent(
+            {
+              runId: run.id,
+              taskId: task.id,
+              projectId: run.projectId,
+              agentId: task.assignedAgent,
+              eventType: "task.failed",
+              summary: `${agent.name} verification failed: ${verifyRunSummary}`,
+            },
+            sql,
+          );
+          opts.onEvent?.({ type: "task.failed", runId: run.id, event: failEv });
+          return;
+        }
+
         const stage =
-          task.assignedAgent === "testing" || task.assignedAgent === "code-review" || task.assignedAgent === "security"
+          verifyPassed === true || task.assignedAgent === "code-review" || task.assignedAgent === "security"
             ? "verified"
-            : "generated";
+            : writtenFiles.length > 0
+              ? "executed"
+              : task.assignedAgent === "testing"
+                ? "tested"
+                : "generated";
         task.status = "completed";
         task.verificationStage = stage;
         task.resultSummary = safeSummary;
@@ -700,12 +831,13 @@ export async function continueAutonomousExecution(opts: {
             projectId: run.projectId,
             agentId: task.assignedAgent,
             eventType: "task.completed",
-            summary: `${agent.name} completed (${completion.provider}/${completion.model}, ${totalNewTokens} tokens)`,
+            summary: `${agent.name} completed (${completion.provider}/${completion.model}, ${totalNewTokens} tokens${writtenFiles.length ? `, ${writtenFiles.length} file(s) written` : ""})`,
             payload: {
               provider: completion.provider,
               model: completion.model,
               tokens: totalNewTokens,
               costUsd: completion.estimatedCostUsd,
+              writtenFiles,
             },
           },
           sql,
