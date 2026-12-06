@@ -65,9 +65,8 @@ export async function getSystemInfrastructureStatus(options: {
   let dbState: ServiceHealthState = "running";
   let dbDetail = "Connected cleanly";
   try {
-    const sql =
-      options.sqlOverride ??
-      (await import("@/lib/db").then((m) => m.getSql()));
+    const sql: SqlClient =
+      options.sqlOverride ?? ((await import("@/lib/db").then((m) => m.getSql())) as SqlClient);
     await sql.query("select 1 as ok");
     dbDetail = process.env.DATABASE_URL ? "PostgreSQL connection verified." : "Embedded local PGLite verified.";
   } catch (err) {
@@ -155,8 +154,9 @@ export async function getSystemInfrastructureStatus(options: {
     checkedAt,
   });
 
+  const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
   const ok = dbState === "running";
-  const cloudReady = ok && activeCloud && deploy.ok;
+  const cloudReady = ok && activeCloud && hasDatabaseUrl && deploy.ok;
 
   return {
     ok,

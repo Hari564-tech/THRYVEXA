@@ -54,6 +54,7 @@ export interface OrchestrateOptions {
   instruction: string;
   routingMode: RoutingMode;
   preferredModelId?: string;
+  roleModels?: Partial<Record<string, string>>;
   activeFilePath?: string;
   keys: GatewayKeys;
   workspaceRoot?: string;
@@ -317,7 +318,7 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
         content: [
           supervisor.systemPrompt,
           `Available specialized agent ids: ${agentList}.`,
-          "Return ONLY valid JSON with shape:",
+          "Return ONLY valid JSON (no markdown fences) with shape:",
           `{"complexity":"low"|"medium"|"high","planSummary":"string","tasks":[{"id":"t1","title":"short title","description":"detailed task instructions","assignedAgent":"agent-id","dependsOn":[],"writePaths":["path/file.ts"]}]}`,
         ].join("\n\n"),
       },
@@ -327,10 +328,10 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
       },
     ],
     mode: opts.routingMode,
-    preferredModelId: opts.preferredModelId,
+    preferredModelId: opts.preferredModelId ?? (opts.roleModels?.supervisor?.trim() || undefined),
     taskComplexity: "medium",
     keys: opts.keys,
-    maxTokens: 1600,
+    maxTokens: 3200,
     temperature: 0.2,
     fetchImpl: opts.fetchImpl,
   });
@@ -404,6 +405,7 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
     userId: opts.user.id,
     keys: opts.keys,
     preferredModelId: opts.preferredModelId,
+    roleModels: opts.roleModels,
     workspaceRoot,
     sqlOverride: sql,
     fetchImpl: opts.fetchImpl,
@@ -422,6 +424,7 @@ export async function continueAutonomousExecution(opts: {
   userId: string;
   keys: GatewayKeys;
   preferredModelId?: string;
+  roleModels?: Partial<Record<string, string>>;
   workspaceRoot?: string;
   sqlOverride?: SqlClient;
   fetchImpl?: typeof fetch;
@@ -613,7 +616,7 @@ export async function continueAutonomousExecution(opts: {
             task.assignedAgent,
           );
         const toolDirective = canProposeFiles
-          ? `If creating or updating workspace files, return valid JSON: {"summary":"what changed","files":[{"path":"relative/path.ts","content":"full file content"}]}. Allowed write paths: ${task.writePaths.join(", ")}. Otherwise return a focused engineering artifact.`
+          ? `Return ONLY valid JSON (never truncate): {"summary":"what changed","files":[{"path":"relative/path","content":"complete concise file content"}]}. Keep files focused and strictly inside allowed write paths: ${task.writePaths.join(", ")}. Otherwise return a focused engineering artifact.`
           : task.assignedAgent === "testing"
             ? 'You may return valid JSON {"summary":"test notes","verifyCommand":"optional safe command like npm run typecheck"} or a focused verification summary.'
             : "Respond with a focused, concrete engineering artifact referencing exact files, schemas, or checks.";
@@ -639,10 +642,13 @@ export async function continueAutonomousExecution(opts: {
             },
           ],
           mode: (agent.defaultRoutingMode || "smart") as RoutingMode,
-          preferredModelId: opts.preferredModelId ?? agent.preferredModelId,
+          preferredModelId:
+            opts.roleModels?.[task.assignedAgent]?.trim() ||
+            opts.preferredModelId ||
+            agent.preferredModelId,
           taskComplexity: task.assignedAgent === "architect" || task.assignedAgent === "security" ? "high" : "medium",
           keys: opts.keys,
-          maxTokens: 1600,
+          maxTokens: canProposeFiles ? 4800 : 2800,
           temperature: 0.3,
           fetchImpl: opts.fetchImpl,
         });

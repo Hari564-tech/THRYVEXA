@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   Bot,
-  Check,
   CheckCircle2,
   Download,
   Eye,
@@ -14,7 +13,6 @@ import {
   RefreshCw,
   RotateCcw,
   Shield,
-  Sliders,
   Sparkles,
   Sun,
   Trash2,
@@ -32,6 +30,7 @@ import type { RoutingMode } from "@/modules/model-gateway/types";
 import type {
   AccentColor,
   IdeChatMode,
+  LayoutAndUiPreferences,
   ThemePreference,
   UiDensity,
 } from "@/modules/settings/user-settings.server";
@@ -253,13 +252,17 @@ export function AppearanceSection() {
             Editor Font Family
             <select
               value={prefs.editorFontFamily}
-              onChange={(e) => void updatePreferences({ editorFontFamily: e.target.value })}
+              onChange={(e) =>
+                void updatePreferences({
+                  editorFontFamily: e.target.value as LayoutAndUiPreferences["editorFontFamily"],
+                })
+              }
               className="mt-1 h-10 w-full rounded-lg border border-line bg-panel px-3 text-xs text-ink"
             >
               <option value="IBM Plex Mono">IBM Plex Mono</option>
               <option value="JetBrains Mono">JetBrains Mono</option>
               <option value="Fira Code">Fira Code</option>
-              <option value="ui-monospace">System Monospace</option>
+              <option value="monospace">System Monospace</option>
             </select>
           </label>
         </div>
@@ -343,7 +346,17 @@ export function ModelConfigSection() {
   const setRoutingMode = useIdeStore((s) => s.setRoutingMode);
   const setModel = useTYC((s) => s.setModel);
 
-  const roles = ["planner", "coder", "debugger", "reviewer", "tester", "architect"] as const;
+  const roles = [
+    "supervisor",
+    "planner",
+    "architect",
+    "frontend",
+    "backend",
+    "debugger",
+    "testing",
+    "vision",
+    "assistant",
+  ] as const;
 
   return (
     <div className="space-y-4">
@@ -365,9 +378,10 @@ export function ModelConfigSection() {
             className="mt-1 h-10 w-full rounded-lg border border-line bg-panel px-3 text-xs text-ink"
           >
             <option value="smart">Smart (Task-aware Best Fit)</option>
-            <option value="fast">Fast (Lowest Latency)</option>
-            <option value="coding">Coding (Code Generation Focus)</option>
+            <option value="expert">Expert (Deep Reasoning & Architecture)</option>
+            <option value="quality">Quality (High Precision)</option>
             <option value="budget">Budget (Low/Free Tier First)</option>
+            <option value="fallback">Fallback (Resilient Chain)</option>
           </select>
         </label>
 
@@ -829,12 +843,13 @@ export function InfrastructureSection() {
                   <span
                     className={cn(
                       "rounded-full px-2 py-0.5 text-[10px] font-medium capitalize",
-                      svc.status === "healthy" && "bg-ok/15 text-ok",
-                      svc.status === "degraded" && "bg-amber/15 text-amber",
-                      svc.status === "unconfigured" && "bg-raised text-mist",
+                      svc.state === "running" && "bg-ok/15 text-ok",
+                      svc.state === "degraded" && "bg-amber/15 text-amber",
+                      svc.state === "error" && "bg-danger/15 text-danger",
+                      (svc.state === "disconnected" || svc.state === "stopped") && "bg-raised text-mist",
                     )}
                   >
-                    {svc.status}
+                    {svc.state}
                   </span>
                 </div>
               </Card>

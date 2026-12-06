@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { createFileRoute } from "@tanstack/react-router";
 import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { getSql } from "@/lib/db";
@@ -11,7 +12,7 @@ import { runSelfCorrectionRepairLoop } from "@/modules/orchestrator/repair-loop.
 import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
-import { PathSecurityError } from "@/modules/security/path-guard";
+import { PathSecurityError, resolveSafeWorkspacePath } from "@/modules/security/path-guard";
 import { redactSecrets } from "@/modules/security/redact";
 import {
   CommandApprovalRequiredError,
@@ -50,10 +51,20 @@ export const Route = createFileRoute("/api/orchestrator/repair")({
             groqKey: process.env.GROQ_API_KEY,
             geminiKey: process.env.GEMINI_API_KEY,
           };
+          let projectWorkspaceRoot = process.cwd();
+          if (project.workspacePath && project.workspacePath !== ".") {
+            try {
+              const safe = resolveSafeWorkspacePath(process.cwd(), project.workspacePath);
+              mkdirSync(safe.absolutePath, { recursive: true });
+              projectWorkspaceRoot = safe.absolutePath;
+            } catch {
+              projectWorkspaceRoot = process.cwd();
+            }
+          }
           const report = await runSelfCorrectionRepairLoop({
             userId: user.id,
             projectId: project.id,
-            workspaceRoot: process.cwd(),
+            workspaceRoot: projectWorkspaceRoot,
             command: body?.command,
             targetFile: body?.targetFile,
             routingMode: body?.routingMode,

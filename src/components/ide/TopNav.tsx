@@ -84,7 +84,7 @@ export function TopNav() {
           aria-label="Select active project"
           value={activeWorkspaceName}
           onChange={(e) => setActiveWorkspaceName(e.target.value)}
-          className="h-7 w-32 min-w-0 shrink truncate rounded-md border border-line bg-void px-2 text-xs text-ink outline-none focus:border-accent xl:w-48"
+          className="h-7 w-36 shrink-0 truncate rounded-md border border-line bg-void px-2 text-xs text-ink outline-none focus:border-accent xl:w-44"
           title="Switch active repository or saved project"
         >
           <option value="TYC OPUS OPENSOURCE">TYC OPUS OPENSOURCE</option>
@@ -143,10 +143,18 @@ export function TopNav() {
                 ? "border-ok/30 bg-ok/5 text-ok"
                 : "border-line bg-void text-mist",
           )}
-          title={`${ideStatus?.llm?.note || "Runtime status"} — click to open NEXUS Settings & Infrastructure telemetry`}
+          title={`${ideStatus?.llm?.note || "Runtime status"} (${ideStatus?.database === "neon" ? "Cloud Postgres" : "Local PGLite DB"}) — click to open NEXUS Settings`}
         >
           <Activity className={cn("size-3.5 shrink-0", running && "animate-pulse text-accent")} />
-          <span>{running ? "Running" : aiOnline ? "Cloud Ready" : "Local Core"}</span>
+          <span>
+            {running
+              ? "Running"
+              : aiOnline
+                ? ideStatus?.database === "neon"
+                  ? "Cloud Ready"
+                  : "AI Online"
+                : "Local Core"}
+          </span>
         </button>
 
         {view === "ide" ? (

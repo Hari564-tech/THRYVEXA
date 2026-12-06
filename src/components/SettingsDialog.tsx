@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
-  Activity,
   Bot,
   Bug,
   Calendar,

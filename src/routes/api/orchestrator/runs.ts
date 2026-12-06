@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import { createFileRoute } from "@tanstack/react-router";
 import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { env } from "@/lib/env.server";
@@ -7,8 +8,10 @@ import { startAutonomousOrchestration } from "@/modules/orchestrator/engine.serv
 import { ensureOrchestrationProject, listRunsForUser } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
+import { resolveSafeWorkspacePath } from "@/modules/security/path-guard";
 import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
+import { getUserSettings } from "@/modules/settings/user-settings.server";
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream; charset=utf-8",
@@ -93,6 +96,19 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
           geminiKey: env("GEMINI_API_KEY"),
         };
 
+        const userSettings = await getUserSettings(user).catch(() => null);
+        const roleModels = userSettings?.preferences?.roleModels;
+        let projectWorkspaceRoot = process.cwd();
+        if (project.workspacePath && project.workspacePath !== ".") {
+          try {
+            const safe = resolveSafeWorkspacePath(process.cwd(), project.workspacePath);
+            mkdirSync(safe.absolutePath, { recursive: true });
+            projectWorkspaceRoot = safe.absolutePath;
+          } catch {
+            projectWorkspaceRoot = process.cwd();
+          }
+        }
+
         const wantsStream =
           body?.stream === true || request.headers.get("accept")?.includes("text/event-stream");
 
@@ -103,6 +119,8 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
             instruction,
             routingMode,
             preferredModelId: body?.preferredModelId,
+            roleModels,
+            workspaceRoot: projectWorkspaceRoot,
             activeFilePath: body?.activeFilePath,
             keys,
             autoExecute: body?.autoExecute !== false,
@@ -129,6 +147,8 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
                 instruction,
                 routingMode,
                 preferredModelId: body?.preferredModelId,
+                roleModels,
+                workspaceRoot: projectWorkspaceRoot,
                 activeFilePath: body?.activeFilePath,
                 keys,
                 signal: request.signal,

@@ -177,7 +177,13 @@ export function ExplorerPane() {
   const ideStatus = useIdeStore((s) => s.ideStatus);
 
   const changedSet = useMemo(
-    () => new Set((ideStatus?.changedFiles ?? []).map((p) => p.replaceAll("\\", "/"))),
+    () =>
+      new Set(
+        (ideStatus?.changedFiles ?? []).map((entry) => {
+          const stripped = entry.length > 3 && /^[ MADRCU?!]{2}\s/.test(entry) ? entry.slice(3).trim() : entry.trim();
+          return stripped.replaceAll("\\", "/");
+        }),
+      ),
     [ideStatus?.changedFiles],
   );
 

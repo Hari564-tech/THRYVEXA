@@ -211,7 +211,9 @@ export function NexusChatComposer({
     } else {
       setText(`${stripped}@${m.id} `.trimStart());
       setAttachments((prev) =>
-        prev.some((a) => a.name === m.id) ? prev : [...prev, { kind: "file", name: m.id, content: `Mentioned workspace path: ${m.id}` }].slice(0, 6),
+        prev.some((a) => a.name === m.id)
+          ? prev
+          : [...prev, { kind: "file" as const, name: m.id, content: `Mentioned workspace path: ${m.id}` }].slice(0, 6),
       );
     }
     textareaRef.current?.focus();
