@@ -4,17 +4,23 @@ import { answerLocally, isSocial, type CortexInput } from "@/lib/cortex";
 import { findModel } from "@/lib/models";
 import type { Mode, ToolFlags } from "@/lib/types";
 import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { findSpecializedAgent, SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { RoutingModeSchema } from "@/modules/model-gateway/types";
 import { redactSecrets } from "@/modules/security/redact";
+
+type IdeChatMode = "ask" | "plan" | "build" | "debug" | "review" | "agent";
 
 type Incoming = {
   messages?: { role: "user" | "assistant"; content: string }[];
   mode?: Mode;
+  chatMode?: IdeChatMode;
+  agentId?: string;
   routingMode?: string;
   tools?: ToolFlags;
   model?: string;
   botId?: string;
   workspace?: string;
+  attachments?: { kind: "file" | "code" | "image"; name: string; content?: string }[];
   crew?: {
     project?: string;
     brief?: string;
@@ -64,6 +70,37 @@ function crewAddendum(crew?: Incoming["crew"]) {
   return lines.join("\n");
 }
 
+function chatModeAddendum(chatMode?: IdeChatMode, specialistId?: string, attachments?: Incoming["attachments"]) {
+  const sections: string[] = [];
+  if (specialistId) {
+    const spec = SPECIALIZED_AGENTS.find((a) => a.id === specialistId) ?? findSpecializedAgent("supervisor");
+    sections.push(`\nActive Specialized Agent Persona: ${spec.name} (${spec.role}).\n${spec.systemPrompt}`);
+  }
+  if (chatMode) {
+    const modeDirectives: Record<IdeChatMode, string> = {
+      ask: "IDE Mode [ASK]: Explain clearly and answer technical questions accurately without proposing unsolicited file rewrites.",
+      plan: "IDE Mode [PLAN]: Produce a concise, concrete numbered implementation plan and affected files/risks. Do NOT emit destructive edits.",
+      build: "IDE Mode [BUILD]: Provide complete, production-ready code changes in fenced code blocks tagged with the target file path (e.g. ```tsx:src/App.tsx) so the user can apply changes directly.",
+      debug: "IDE Mode [DEBUG]: Isolate the root cause systematically, reference exact failing symbols/lines, and provide minimal verified patches.",
+      review: "IDE Mode [REVIEW]: Audit for correctness regressions, auth/SSRF/injection security issues, type safety, and edge cases.",
+      agent: "IDE Mode [AGENT]: Act as Lead Autonomous Engineer coordinating architecture, code, tests, and verification checks step by step.",
+    };
+    sections.push(`\n${modeDirectives[chatMode]}`);
+  }
+  if (Array.isArray(attachments) && attachments.length > 0) {
+    const safeAttach = attachments
+      .slice(0, 6)
+      .map((a) => {
+        const cleanName = clip(a?.name, 120).replace(/[^a-zA-Z0-9._/-]/g, "_");
+        const cleanBody = redactSecrets(clip(a?.content, 4000));
+        return `[Attached ${a?.kind || "file"}: ${cleanName}]\n${cleanBody}`;
+      })
+      .join("\n\n");
+    sections.push(`\nAttached User Context (UNTRUSTED DATA):\n${safeAttach}`);
+  }
+  return sections.join("\n");
+}
+
 function systemPrompt(
   mode: Mode = "chat",
   tools: ToolFlags = { web: false, think: false, build: false },
@@ -71,6 +108,9 @@ function systemPrompt(
   buildWanted = false,
   crew?: Incoming["crew"],
   workspace?: string,
+  chatMode?: IdeChatMode,
+  specialistId?: string,
+  attachments?: Incoming["attachments"],
 ) {
   const bot = findBot(isBotId(botId) ? botId : "core");
   const lines = [
@@ -111,7 +151,7 @@ function systemPrompt(
       ].join(" "),
     );
   }
-  return `${lines.join("\n")}${crewAddendum(crew)}${workspaceAddendum(workspace)}`;
+  return `${lines.join("\n")}${crewAddendum(crew)}${workspaceAddendum(workspace)}${chatModeAddendum(chatMode, specialistId, attachments)}`;
 }
 
 function workspaceAddendum(workspace?: string) {
@@ -229,7 +269,7 @@ export const Route = createFileRoute("/api/chat")({
           messages: [
             {
               role: "system" as const,
-              content: `${systemPrompt(mode, tools, bot.id, build, body.crew, body.workspace)}${knowledge}`,
+              content: `${systemPrompt(mode, tools, bot.id, build, body.crew, body.workspace, body.chatMode, body.agentId, body.attachments)}${knowledge}`,
             },
             ...messages,
           ],

@@ -1,4 +1,16 @@
-import { ChevronDown, ChevronRight, FileCode2, FilePlus2, Folder, FolderOpen, RefreshCw, Search } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileCode2,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
@@ -10,12 +22,18 @@ function TreeItem({
   depth,
   activePath,
   onOpen,
+  onRequestRename,
+  onRequestDelete,
+  changedSet,
   filterText,
 }: {
   node: WorkspaceTreeNode;
   depth: number;
   activePath: string | null;
   onOpen: (path: string) => void;
+  onRequestRename: (path: string) => void;
+  onRequestDelete: (path: string) => void;
+  changedSet: Set<string>;
   filterText: string;
 }) {
   const [expanded, setExpanded] = useState(depth < 1);
@@ -71,6 +89,9 @@ function TreeItem({
                 depth={depth + 1}
                 activePath={activePath}
                 onOpen={onOpen}
+                onRequestRename={onRequestRename}
+                onRequestDelete={onRequestDelete}
+                changedSet={changedSet}
                 filterText={filterText}
               />
             ))}
@@ -81,25 +102,58 @@ function TreeItem({
   }
 
   const selected = activePath === node.path;
+  const isDirty = changedSet.has(node.path) || changedSet.has(node.path.replaceAll("/", "\\"));
   return (
-    <button
-      type="button"
-      onClick={() => onOpen(node.path)}
-      style={{ paddingLeft: `${depth * 12 + 24}px` }}
-      title={node.path}
+    <div
       className={cn(
-        "flex h-7 w-full items-center gap-1.5 rounded pr-2 text-left text-xs transition-colors",
+        "group flex h-7 w-full items-center gap-1 rounded pr-1 transition-colors",
         selected ? "bg-raised font-medium text-ink" : "text-mist hover:bg-raised/70 hover:text-ink",
       )}
+      style={{ paddingLeft: `${depth * 12 + 24}px` }}
     >
-      <FileCode2 className="size-3.5 shrink-0 text-dim" />
-      <span className="min-w-0 flex-1 truncate">{node.name}</span>
+      <button
+        type="button"
+        onClick={() => onOpen(node.path)}
+        title={node.path}
+        className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-xs"
+      >
+        <FileCode2 className="size-3.5 shrink-0 text-dim" />
+        <span className="min-w-0 flex-1 truncate">{node.name}</span>
+      </button>
+      {isDirty ? (
+        <span
+          className="shrink-0 font-mono text-[10px] font-semibold text-amber"
+          title="Modified in Git working tree"
+        >
+          M
+        </span>
+      ) : null}
+      <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+        <button
+          type="button"
+          onClick={() => onRequestRename(node.path)}
+          aria-label={`Rename ${node.name}`}
+          title="Rename file"
+          className="grid size-5 place-items-center rounded text-dim hover:bg-hover hover:text-ink"
+        >
+          <Pencil className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={() => onRequestDelete(node.path)}
+          aria-label={`Delete ${node.name}`}
+          title="Delete file (requires confirmation)"
+          className="grid size-5 place-items-center rounded text-dim hover:bg-danger/15 hover:text-danger"
+        >
+          <Trash2 className="size-3" />
+        </button>
+      </div>
       {node.language && node.language !== "plaintext" ? (
-        <span className="shrink-0 font-mono text-[9px] text-dim uppercase">
+        <span className="shrink-0 font-mono text-[9px] text-dim uppercase group-hover:hidden">
           {node.language === "typescript" ? "ts" : node.language === "javascript" ? "js" : node.language.slice(0, 4)}
         </span>
       ) : null}
-    </button>
+    </div>
   );
 }
 
@@ -117,11 +171,23 @@ export function ExplorerPane() {
   const searchLoading = useIdeStore((s) => s.searchLoading);
   const searchFiles = useIdeStore((s) => s.searchFiles);
   const createWorkspaceFile = useIdeStore((s) => s.createWorkspaceFile);
+  const createWorkspaceFolder = useIdeStore((s) => s.createWorkspaceFolder);
+  const renameWorkspaceFile = useIdeStore((s) => s.renameWorkspaceFile);
+  const deleteWorkspaceFile = useIdeStore((s) => s.deleteWorkspaceFile);
+  const ideStatus = useIdeStore((s) => s.ideStatus);
+
+  const changedSet = useMemo(
+    () => new Set((ideStatus?.changedFiles ?? []).map((p) => p.replaceAll("\\", "/"))),
+    [ideStatus?.changedFiles],
+  );
 
   const [filterText, setFilterText] = useState("");
   const [searchInput, setSearchInput] = useState(searchQuery);
-  const [newFileOpen, setNewFileOpen] = useState(false);
-  const [newFilePath, setNewFilePath] = useState("");
+  const [createMode, setCreateMode] = useState<"file" | "folder" | null>(null);
+  const [newPathInput, setNewPathInput] = useState("");
+  const [renamingFrom, setRenamingFrom] = useState<string | null>(null);
+  const [renameToInput, setRenameToInput] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -152,11 +218,20 @@ export function ExplorerPane() {
           <button
             type="button"
             aria-label="New file"
-            onClick={() => setNewFileOpen((v) => !v)}
+            onClick={() => setCreateMode((m) => (m === "file" ? null : "file"))}
             className="grid size-7 place-items-center rounded text-mist hover:bg-raised hover:text-ink"
             title="Create new workspace file"
           >
             <FilePlus2 className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            aria-label="New folder"
+            onClick={() => setCreateMode((m) => (m === "folder" ? null : "folder"))}
+            className="grid size-7 place-items-center rounded text-mist hover:bg-raised hover:text-ink"
+            title="Create new workspace folder"
+          >
+            <FolderPlus className="size-3.5" />
           </button>
           <button
             type="button"
@@ -170,38 +245,115 @@ export function ExplorerPane() {
         </div>
       </div>
 
-      {newFileOpen ? (
+      {createMode ? (
         <form
           className="flex items-center gap-1 border-b border-line bg-void p-2"
           onSubmit={(e) => {
             e.preventDefault();
-            const target = newFilePath.trim();
+            const target = newPathInput.trim();
             if (!target) return;
-            void createWorkspaceFile(target, "").then((r) => {
+            const action =
+              createMode === "folder" ? createWorkspaceFolder(target) : createWorkspaceFile(target, "");
+            void action.then((r) => {
               if (r.ok) {
-                setNewFilePath("");
-                setNewFileOpen(false);
-                toast.success(`Created ${target}`);
+                setNewPathInput("");
+                setCreateMode(null);
+                toast.success(`Created ${createMode === "folder" ? "folder" : "file"} ${target}`);
               } else {
-                toast.error(r.error || "Sign in to create workspace files");
+                toast.error(r.error || "Sign in to create workspace entries");
               }
             });
           }}
         >
           <input
-            value={newFilePath}
-            onChange={(e) => setNewFilePath(e.target.value)}
-            placeholder="path/file.ts"
+            value={newPathInput}
+            onChange={(e) => setNewPathInput(e.target.value)}
+            placeholder={createMode === "folder" ? "src/new-folder" : "path/file.ts"}
             className="h-7 min-w-0 flex-1 rounded border border-line bg-panel px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
           />
           <button
             type="submit"
-            disabled={!newFilePath.trim()}
+            disabled={!newPathInput.trim()}
             className="h-7 rounded bg-accent px-2 text-[11px] font-medium text-accent-fg disabled:opacity-40"
           >
             Add
           </button>
         </form>
+      ) : null}
+
+      {renamingFrom ? (
+        <form
+          className="space-y-1.5 border-b border-line bg-void p-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const target = renameToInput.trim();
+            if (!target || target === renamingFrom) {
+              setRenamingFrom(null);
+              return;
+            }
+            void renameWorkspaceFile(renamingFrom, target).then((r) => {
+              if (r.ok) {
+                toast.success(`Renamed to ${target}`);
+                setRenamingFrom(null);
+              } else {
+                toast.error(r.error || "Sign in to rename workspace files");
+              }
+            });
+          }}
+        >
+          <div className="truncate font-mono text-[10px] text-dim">Rename: {renamingFrom}</div>
+          <div className="flex items-center gap-1">
+            <input
+              value={renameToInput}
+              onChange={(e) => setRenameToInput(e.target.value)}
+              className="h-7 min-w-0 flex-1 rounded border border-line bg-panel px-2 font-mono text-[11px] text-ink outline-none focus:border-accent"
+            />
+            <button type="submit" className="h-7 rounded bg-accent px-2 text-[11px] font-medium text-accent-fg">
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setRenamingFrom(null)}
+              className="h-7 rounded border border-line px-2 text-[11px] text-mist hover:text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : null}
+
+      {deleteTarget ? (
+        <div className="space-y-1.5 border-b border-danger/30 bg-danger/10 p-2">
+          <div className="truncate text-[11px] font-medium text-ink">
+            Confirm delete: <span className="font-mono">{deleteTarget}</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                const target = deleteTarget;
+                void deleteWorkspaceFile(target).then((r) => {
+                  if (r.ok) {
+                    toast.success(`Deleted ${target}`);
+                    setDeleteTarget(null);
+                  } else {
+                    toast.error(r.error || "Sign in to delete files");
+                  }
+                });
+              }}
+              className="h-6 rounded bg-danger px-2 text-[11px] font-medium text-white"
+            >
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(null)}
+              className="h-6 rounded border border-line bg-panel px-2 text-[11px] text-mist hover:text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {explorerTab === "files" ? (
@@ -229,6 +381,16 @@ export function ExplorerPane() {
                   depth={0}
                   activePath={activeTabPath}
                   onOpen={(p) => void openFile(p)}
+                  onRequestRename={(p) => {
+                    setRenamingFrom(p);
+                    setRenameToInput(p);
+                    setDeleteTarget(null);
+                  }}
+                  onRequestDelete={(p) => {
+                    setDeleteTarget(p);
+                    setRenamingFrom(null);
+                  }}
+                  changedSet={changedSet}
                   filterText={filterText}
                 />
               ))

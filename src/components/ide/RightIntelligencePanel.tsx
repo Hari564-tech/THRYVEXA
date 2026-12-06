@@ -1,15 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowUp,
   Check,
   CheckCircle2,
   ExternalLink,
   Eye,
-  FileText,
   Monitor,
   Play,
   RefreshCw,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -22,12 +21,13 @@ import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { findBot } from "@/lib/bots";
 import { useCrew } from "@/lib/crew-store";
 import { useIdeStore, type IntelligenceSubTab } from "@/lib/ide-store";
-import { sendPrompt, stopGeneration } from "@/lib/send-prompt";
+import { regenerateLast, sendPrompt, stopGeneration } from "@/lib/send-prompt";
 import { useTYC } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { Markdown } from "../markdown";
 import { ThinkingTrace } from "../ThinkingTrace";
+import { NexusChatComposer } from "./NexusChatComposer";
 
 const SUB_TABS: { id: IntelligenceSubTab; label: string }[] = [
   { id: "chat", label: "Chat" },
@@ -42,8 +42,6 @@ export function RightIntelligencePanel() {
   const setRightTab = useIdeStore((s) => s.setRightTab);
   const intelligenceTab = useIdeStore((s) => s.intelligenceTab);
   const setIntelligenceTab = useIdeStore((s) => s.setIntelligenceTab);
-  const activeTabPath = useIdeStore((s) => s.activeTabPath);
-  const tabs = useIdeStore((s) => s.tabs);
   const previewDevice = useIdeStore((s) => s.previewDevice);
   const setPreviewDevice = useIdeStore((s) => s.setPreviewDevice);
   const previewUrl = useIdeStore((s) => s.previewUrl);
@@ -84,25 +82,11 @@ export function RightIntelligencePanel() {
   const crewRunning = useCrew((s) => s.running);
   const crewPhase = useCrew((s) => s.phase);
 
-  const [prompt, setPrompt] = useState("");
-  const [includeActiveFile, setIncludeActiveFile] = useState(true);
   const [urlInput, setUrlInput] = useState(previewUrl);
   const [frameKey, setFrameKey] = useState(0);
 
   const activeConvo = conversations.find((c) => c.id === activeId) ?? conversations[0];
   const activeCrew = crewProjects.find((p) => p.id === crewActiveId) ?? crewProjects[0];
-  const activeEditorTab = tabs.find((t) => t.path === activeTabPath);
-
-  const submitPrompt = async () => {
-    const clean = prompt.trim();
-    if (!clean || isThinking) return;
-    let payload = clean;
-    if (includeActiveFile && activeEditorTab?.content) {
-      payload = `${clean}\n\n[Active IDE file: ${activeEditorTab.path}]\n\`\`\`${activeEditorTab.language}\n${activeEditorTab.content.slice(0, 4000)}\n\`\`\``;
-    }
-    setPrompt("");
-    await sendPrompt(payload);
-  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -172,91 +156,67 @@ export function RightIntelligencePanel() {
                     </p>
                   </div>
                 ) : (
-                  activeConvo.messages.map((m) => (
-                    <div key={m.id} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-dim">
-                        <span className="font-medium text-mist">
-                          {m.role === "user" ? "You" : findBot(activeConvo.botId ?? activeBot).name}
-                        </span>
-                        <span>{new Date(m.createdAt).toLocaleTimeString()}</span>
+                  activeConvo.messages.map((m, idx) => {
+                    const isLastAssistant =
+                      m.role === "assistant" && idx === activeConvo.messages.length - 1 && !m.streaming && !isThinking;
+                    return (
+                      <div key={m.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-dim">
+                          <span className="font-medium text-mist">
+                            {m.role === "user" ? "You" : findBot(activeConvo.botId ?? activeBot).name}
+                          </span>
+                          <div className="flex items-center gap-2">
+                            {isLastAssistant ? (
+                              <button
+                                type="button"
+                                onClick={() => void regenerateLast()}
+                                title="Regenerate response"
+                                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-mist hover:bg-raised hover:text-ink"
+                              >
+                                <RotateCcw className="size-2.5" />
+                                Retry
+                              </button>
+                            ) : null}
+                            <span>{new Date(m.createdAt).toLocaleTimeString()}</span>
+                          </div>
+                        </div>
+                        {m.role === "user" ? (
+                          <div className="rounded-xl border border-line/60 bg-raised px-3 py-2 text-xs leading-relaxed text-ink whitespace-pre-wrap">
+                            {m.content}
+                          </div>
+                        ) : (
+                          <div className="space-y-1.5 text-xs">
+                            {m.streaming ? (
+                              <div className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-[10px] text-accent">
+                                <span className="size-1.5 animate-pulse rounded-full bg-accent" />
+                                <span>{thinkingPhase || "Streaming response"}</span>
+                              </div>
+                            ) : null}
+                            <ThinkingTrace
+                              reasoning={m.reasoning}
+                              streaming={Boolean(m.streaming)}
+                              durationMs={m.reasoningMs}
+                              phase={thinkingPhase}
+                            />
+                            <Markdown content={m.content || (m.streaming ? "…" : "")} caret={Boolean(m.streaming)} />
+                          </div>
+                        )}
                       </div>
-                      {m.role === "user" ? (
-                        <div className="rounded-xl bg-raised px-3 py-2 text-xs leading-relaxed text-ink whitespace-pre-wrap">
-                          {m.content}
-                        </div>
-                      ) : (
-                        <div className="text-xs">
-                          <ThinkingTrace
-                            reasoning={m.reasoning}
-                            streaming={Boolean(m.streaming)}
-                            durationMs={m.reasoningMs}
-                            phase={thinkingPhase}
-                          />
-                          <Markdown content={m.content || (m.streaming ? "…" : "")} caret={Boolean(m.streaming)} />
-                        </div>
-                      )}
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
-              <form
-                className="shrink-0 space-y-2 border-t border-line p-2.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitPrompt();
-                }}
-              >
-                {activeEditorTab ? (
-                  <button
-                    type="button"
-                    onClick={() => setIncludeActiveFile((v) => !v)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[10px]",
-                      includeActiveFile
-                        ? "border-accent/40 bg-accent/10 text-ink"
-                        : "border-line text-dim hover:text-mist",
-                    )}
-                  >
-                    <FileText className="size-3" />
-                    <span className="max-w-44 truncate">{activeEditorTab.name}</span>
-                    <span>{includeActiveFile ? "attached" : "excluded"}</span>
-                  </button>
-                ) : null}
-                <div className="flex items-end gap-1.5 rounded-xl border border-line bg-void p-1.5">
-                  <textarea
-                    value={prompt}
-                    rows={2}
-                    onChange={(e) => setPrompt(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void submitPrompt();
-                      }
-                    }}
-                    placeholder="Ask Nexus AI about this workspace..."
-                    className="max-h-28 min-h-10 flex-1 resize-none bg-transparent px-2 py-1 text-xs text-ink outline-none placeholder:text-dim"
-                  />
-                  {isThinking ? (
-                    <button
-                      type="button"
-                      onClick={() => stopGeneration()}
-                      className="h-8 shrink-0 rounded-lg bg-danger/20 px-2.5 text-xs font-medium text-danger"
-                    >
-                      Stop
-                    </button>
-                  ) : (
-                    <button
-                      type="submit"
-                      disabled={!prompt.trim()}
-                      aria-label="Send IDE prompt"
-                      className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent text-accent-fg disabled:opacity-40"
-                    >
-                      <ArrowUp className="size-4" />
-                    </button>
-                  )}
-                </div>
-              </form>
+              <div className="shrink-0 border-t border-line p-2.5">
+                <NexusChatComposer
+                  compact
+                  isStreaming={isThinking}
+                  onStop={() => stopGeneration()}
+                  onSend={async ({ text, chatMode, agentId, attachments }) => {
+                    await sendPrompt(text, { chatMode, agentId, attachments });
+                  }}
+                />
+              </div>
             </>
           ) : intelligenceTab === "plan" ? (
             <div className="custom-scroll min-h-0 flex-1 space-y-3 overflow-y-auto p-3 text-xs">

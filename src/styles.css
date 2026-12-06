@@ -695,3 +695,58 @@
     opacity: 1;
   }
 }
+
+/* ==========================================================================
+   NEXUS IDE V2 Theme, Accent, Density & Motion System
+   ========================================================================== */
+
+html.light {
+  color-scheme: light;
+  --color-void: #f5f7fb;
+  --color-panel: #ffffff;
+  --color-raised: #eef2f7;
+  --color-hover: #e2e8f0;
+  --color-ink: #0f172a;
+  --color-mist: #475569;
+  --color-dim: #64748b;
+  --color-line: #dbe2ec;
+  --color-accent-fg: #ffffff;
+}
+
+html.light ::selection {
+  background: rgb(59 130 246 / 0.2);
+  color: var(--color-ink);
+}
+
+html.light .build-bar {
+  background: rgb(15 23 42 / 0.08);
+}
+
+html[data-accent="blue"] {
+  --color-accent: #3b82f6;
+}
+
+html[data-accent="violet"] {
+  --color-accent: #8b5cf6;
+}
+
+html[data-accent="emerald"] {
+  --color-accent: #10b981;
+}
+
+html[data-accent="amber"] {
+  --color-accent: #f59e0b;
+}
+
+html[data-density="compact"] {
+  font-size: 13.5px;
+}
+
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

@@ -4,6 +4,7 @@ import { useCrew } from "@/lib/crew-store";
 import { useIdeStore } from "@/lib/ide-store";
 import { useIntegrations } from "@/lib/integrations-store";
 import { useLibrary } from "@/lib/library-store";
+import { usePreferencesStore } from "@/lib/preferences-store";
 import { useTYC } from "@/lib/store";
 import { startWorkspaceSync } from "@/lib/workspace-sync";
 import { KnowledgeHub, ProjectsView, SitesView } from "./AppViews";
@@ -52,8 +53,11 @@ export function Workspace() {
         useIntegrations.persist.rehydrate(),
         useLibrary.persist.rehydrate(),
         useIdeStore.persist.rehydrate(),
+        usePreferencesStore.persist.rehydrate(),
       ]);
       if (cancel) return;
+      usePreferencesStore.getState().applyDomPreferences();
+      void usePreferencesStore.getState().loadFromServer();
       stop = startWorkspaceSync();
     })();
     return () => {

@@ -1,8 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { Columns2, FileCode, RotateCcw, Save, Sparkles, Undo2, X, Eye } from "lucide-react";
+import {
+  ChevronRight,
+  Columns2,
+  Eye,
+  FileCode,
+  Redo2,
+  RotateCcw,
+  Save,
+  Search,
+  Sparkles,
+  Undo2,
+  X,
+} from "lucide-react";
 import type { editor } from "monaco-editor";
 import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
+import { usePreferencesStore } from "@/lib/preferences-store";
 import { useTYC } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -91,6 +104,9 @@ export function MonacoPane() {
   const setCursor = useIdeStore((s) => s.setCursor);
   const revealTarget = useIdeStore((s) => s.revealTarget);
   const setRightTab = useIdeStore((s) => s.setRightTab);
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const resolvedEditorTheme =
+    prefs.theme === "light" ? "vs" : "nexus-navy";
 
   const [monacoUi, setMonacoUi] = useState<MonacoComponents | null>(null);
   const [monacoError, setMonacoError] = useState<string | null>(null);
@@ -123,6 +139,18 @@ export function MonacoPane() {
 
   const formatActive = () => {
     void editorRef.current?.getAction("editor.action.formatDocument")?.run();
+  };
+
+  const findReplaceActive = () => {
+    void editorRef.current?.getAction("editor.action.startFindReplaceAction")?.run();
+  };
+
+  const undoActive = () => {
+    editorRef.current?.trigger("toolbar", "undo", null);
+  };
+
+  const redoActive = () => {
+    editorRef.current?.trigger("toolbar", "redo", null);
   };
 
   return (
@@ -248,6 +276,30 @@ export function MonacoPane() {
             ) : null}
             <button
               type="button"
+              onClick={undoActive}
+              className="hidden h-6 items-center gap-1 rounded px-1.5 text-[11px] text-mist hover:bg-raised hover:text-ink sm:inline-flex"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="size-3" />
+            </button>
+            <button
+              type="button"
+              onClick={redoActive}
+              className="hidden h-6 items-center gap-1 rounded px-1.5 text-[11px] text-mist hover:bg-raised hover:text-ink sm:inline-flex"
+              title="Redo (Ctrl+Y)"
+            >
+              <Redo2 className="size-3" />
+            </button>
+            <button
+              type="button"
+              onClick={findReplaceActive}
+              className="hidden h-6 items-center gap-1 rounded px-1.5 text-[11px] text-mist hover:bg-raised hover:text-ink sm:inline-flex"
+              title="Find & Replace (Ctrl+H)"
+            >
+              <Search className="size-3" />
+            </button>
+            <button
+              type="button"
               onClick={formatActive}
               className="hidden h-6 items-center gap-1 rounded px-2 text-[11px] text-mist hover:bg-raised hover:text-ink sm:inline-flex"
               title="Format buffer"
@@ -258,6 +310,20 @@ export function MonacoPane() {
           </div>
         ) : null}
       </div>
+
+      {/* File Breadcrumbs Bar */}
+      {activeTab ? (
+        <div className="flex h-6 shrink-0 items-center gap-1 overflow-x-auto border-b border-line bg-void px-3 font-mono text-[11px] text-dim">
+          {activeTab.path.split("/").map((segment, idx, arr) => (
+            <span key={`${segment}-${idx}`} className="flex shrink-0 items-center gap-1">
+              {idx > 0 ? <ChevronRight className="size-3 text-dim/60" /> : null}
+              <span className={cn(idx === arr.length - 1 ? "font-medium text-ink" : "text-mist")}>
+                {segment}
+              </span>
+            </span>
+          ))}
+        </div>
+      ) : null}
 
       {/* Main Editor Canvas */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -308,7 +374,7 @@ export function MonacoPane() {
         ) : editorMode === "diff" ? (
           <monacoUi.DiffEditor
             height="100%"
-            theme="nexus-navy"
+            theme={resolvedEditorTheme}
             language={activeTab.language}
             original={activeTab.originalContent}
             modified={activeTab.content}
@@ -316,15 +382,15 @@ export function MonacoPane() {
               readOnly: true,
               renderSideBySide: true,
               minimap: { enabled: false },
-              fontFamily: "IBM Plex Mono, ui-monospace, monospace",
-              fontSize: 12,
+              fontFamily: `${prefs.editorFontFamily}, ui-monospace, monospace`,
+              fontSize: prefs.editorFontSize,
               scrollBeyondLastLine: false,
             }}
           />
         ) : (
           <monacoUi.Editor
             height="100%"
-            theme="nexus-navy"
+            theme={resolvedEditorTheme}
             path={activeTab.path}
             language={activeTab.language}
             value={activeTab.content}
@@ -353,11 +419,11 @@ export function MonacoPane() {
             }}
             options={{
               minimap: { enabled: false },
-              fontFamily: "IBM Plex Mono, ui-monospace, monospace",
-              fontSize: 12.5,
-              lineHeight: 20,
+              fontFamily: `${prefs.editorFontFamily}, ui-monospace, monospace`,
+              fontSize: prefs.editorFontSize,
+              lineHeight: Math.round(prefs.editorFontSize * 1.55),
               tabSize: 2,
-              wordWrap: "off",
+              wordWrap: prefs.editorWordWrap ? "on" : "off",
               automaticLayout: true,
               scrollBeyondLastLine: false,
               padding: { top: 10 },

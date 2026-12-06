@@ -3,9 +3,18 @@ import type { Mode, ToolFlags } from "./types";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
+export type ChatAttachmentPayload = {
+  kind: "file" | "code" | "image";
+  name: string;
+  content?: string;
+};
+
 export async function streamChat(opts: {
   messages: ChatTurn[];
   mode: Mode;
+  chatMode?: "ask" | "plan" | "build" | "debug" | "review" | "agent";
+  agentId?: string;
+  attachments?: ChatAttachmentPayload[];
   tools: ToolFlags;
   model: string;
   botId?: string;
@@ -34,6 +43,9 @@ export async function streamChat(opts: {
     body: JSON.stringify({
       messages: opts.messages.slice(-12),
       mode: opts.mode,
+      chatMode: opts.chatMode,
+      agentId: opts.agentId,
+      attachments: opts.attachments,
       routingMode,
       tools: opts.tools,
       model: opts.model,

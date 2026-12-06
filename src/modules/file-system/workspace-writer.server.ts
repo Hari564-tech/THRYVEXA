@@ -385,6 +385,27 @@ export async function deleteWorkspaceFileMutation(options: {
   return { deleted: true, path: safe.relativePath, changeSet };
 }
 
+export async function createWorkspaceDirectoryMutation(options: {
+  userId: string;
+  projectId: string;
+  workspaceRoot: string;
+  path: string;
+  sqlOverride?: SqlClient;
+}): Promise<{ created: true; path: string }> {
+  const safe = assertWritablePath(options.workspaceRoot, options.path);
+  const sql = await resolveSql(options.sqlOverride);
+  await getProjectForUser(options.userId, options.projectId, sql);
+  if (existsSync(safe.absolutePath)) {
+    const st = statSync(safe.absolutePath);
+    if (!st.isDirectory()) {
+      throw new FileConflictError(`A file already exists at ${safe.relativePath}.`);
+    }
+    return { created: true, path: safe.relativePath };
+  }
+  mkdirSync(safe.absolutePath, { recursive: true });
+  return { created: true, path: safe.relativePath };
+}
+
 export async function listChangeSets(
   userId: string,
   projectId: string,

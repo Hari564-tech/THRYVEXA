@@ -84,7 +84,8 @@ export function TopNav() {
           aria-label="Select active project"
           value={activeWorkspaceName}
           onChange={(e) => setActiveWorkspaceName(e.target.value)}
-          className="h-7 w-28 min-w-0 shrink truncate rounded-md border border-line bg-void px-1.5 text-xs text-ink outline-none focus:border-accent xl:w-36"
+          className="h-7 w-32 min-w-0 shrink truncate rounded-md border border-line bg-void px-2 text-xs text-ink outline-none focus:border-accent xl:w-48"
+          title="Switch active repository or saved project"
         >
           <option value="TYC OPUS OPENSOURCE">TYC OPUS OPENSOURCE</option>
           {libraryProjects.map((p) => (
@@ -131,20 +132,22 @@ export function TopNav() {
           </button>
         </div>
 
-        <div
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
           className={cn(
-            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs whitespace-nowrap",
+            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs whitespace-nowrap transition-colors hover:border-accent/50",
             running
               ? "border-accent/40 bg-accent/10 text-ink"
               : aiOnline
                 ? "border-ok/30 bg-ok/5 text-ok"
                 : "border-line bg-void text-mist",
           )}
-          title={ideStatus?.llm?.note || "Runtime status"}
+          title={`${ideStatus?.llm?.note || "Runtime status"} — click to open NEXUS Settings & Infrastructure telemetry`}
         >
           <Activity className={cn("size-3.5 shrink-0", running && "animate-pulse text-accent")} />
           <span>{running ? "Running" : aiOnline ? "Cloud Ready" : "Local Core"}</span>
-        </div>
+        </button>
 
         {view === "ide" ? (
           <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-line bg-void p-0.5">

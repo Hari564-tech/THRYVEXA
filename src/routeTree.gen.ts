@@ -20,16 +20,20 @@ import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiRunnerRouteImport } from './routes/api/runner'
+import { Route as ApiSettingsRouteImport } from './routes/api/settings'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAgentsCustomRouteImport } from './routes/api/agents/custom'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
 import { Route as ApiDeployReadinessRouteImport } from './routes/api/deploy/readiness'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
+import { Route as ApiHealthLiveRouteImport } from './routes/api/health/live'
+import { Route as ApiHealthReadyRouteImport } from './routes/api/health/ready'
 import { Route as ApiMcpToolsRouteImport } from './routes/api/mcp/tools'
 import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestrator/repair'
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
+import { Route as ApiSystemStatusRouteImport } from './routes/api/system/status'
 import { Route as ApiOrchestratorRunsIdRouteImport } from './routes/api/orchestrator/runs.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -87,6 +91,11 @@ const ApiRunnerRoute = ApiRunnerRouteImport.update({
   path: '/api/runner',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSettingsRoute = ApiSettingsRouteImport.update({
+  id: '/api/settings',
+  path: '/api/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   id: '/api/workspace',
   path: '/api/workspace',
@@ -117,6 +126,16 @@ const ApiGatewayOpenrouterRoute = ApiGatewayOpenrouterRouteImport.update({
   path: '/api/gateway/openrouter',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiHealthLiveRoute = ApiHealthLiveRouteImport.update({
+  id: '/live',
+  path: '/live',
+  getParentRoute: () => ApiHealthRoute,
+} as any)
+const ApiHealthReadyRoute = ApiHealthReadyRouteImport.update({
+  id: '/ready',
+  path: '/ready',
+  getParentRoute: () => ApiHealthRoute,
+} as any)
 const ApiMcpToolsRoute = ApiMcpToolsRouteImport.update({
   id: '/api/mcp/tools',
   path: '/api/mcp/tools',
@@ -137,6 +156,11 @@ const ApiProjectsIdRoute = ApiProjectsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiProjectsRoute,
 } as any)
+const ApiSystemStatusRoute = ApiSystemStatusRouteImport.update({
+  id: '/api/system/status',
+  path: '/api/system/status',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -149,22 +173,26 @@ export interface FileRoutesByFullPath {
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/git': typeof ApiGitRoute
-  '/api/health': typeof ApiHealthRoute
+  '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/health/live': typeof ApiHealthLiveRoute
+  '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/system/status': typeof ApiSystemStatusRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesByTo {
@@ -173,22 +201,26 @@ export interface FileRoutesByTo {
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/git': typeof ApiGitRoute
-  '/api/health': typeof ApiHealthRoute
+  '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/health/live': typeof ApiHealthLiveRoute
+  '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/system/status': typeof ApiSystemStatusRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesById {
@@ -198,22 +230,26 @@ export interface FileRoutesById {
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/git': typeof ApiGitRoute
-  '/api/health': typeof ApiHealthRoute
+  '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
+  '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
+  '/api/health/live': typeof ApiHealthLiveRoute
+  '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
+  '/api/system/status': typeof ApiSystemStatusRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRouteTypes {
@@ -230,16 +266,20 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/projects'
     | '/api/runner'
+    | '/api/settings'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
+    | '/api/health/live'
+    | '/api/health/ready'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/system/status'
     | '/api/orchestrator/runs/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -254,16 +294,20 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/projects'
     | '/api/runner'
+    | '/api/settings'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
+    | '/api/health/live'
+    | '/api/health/ready'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/system/status'
     | '/api/orchestrator/runs/$id'
   id:
     | '__root__'
@@ -278,16 +322,20 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/projects'
     | '/api/runner'
+    | '/api/settings'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
     | '/api/deploy/readiness'
     | '/api/gateway/openrouter'
+    | '/api/health/live'
+    | '/api/health/ready'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
+    | '/api/system/status'
     | '/api/orchestrator/runs/$id'
   fileRoutesById: FileRoutesById
 }
@@ -297,12 +345,13 @@ export interface RootRouteChildren {
   ApiBrowserQaRoute: typeof ApiBrowserQaRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiGitRoute: typeof ApiGitRoute
-  ApiHealthRoute: typeof ApiHealthRoute
+  ApiHealthRoute: typeof ApiHealthRouteWithChildren
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiRunnerRoute: typeof ApiRunnerRoute
+  ApiSettingsRoute: typeof ApiSettingsRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAgentsCustomRoute: typeof ApiAgentsCustomRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -312,6 +361,7 @@ export interface RootRouteChildren {
   ApiMcpToolsRoute: typeof ApiMcpToolsRoute
   ApiOrchestratorRepairRoute: typeof ApiOrchestratorRepairRoute
   ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
+  ApiSystemStatusRoute: typeof ApiSystemStatusRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -393,6 +443,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiRunnerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/settings': {
+      id: '/api/settings'
+      path: '/api/settings'
+      fullPath: '/api/settings'
+      preLoaderRoute: typeof ApiSettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/workspace': {
       id: '/api/workspace'
       path: '/api/workspace'
@@ -435,6 +492,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGatewayOpenrouterRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/health/live': {
+      id: '/api/health/live'
+      path: '/live'
+      fullPath: '/api/health/live'
+      preLoaderRoute: typeof ApiHealthLiveRouteImport
+      parentRoute: typeof ApiHealthRoute
+    }
+    '/api/health/ready': {
+      id: '/api/health/ready'
+      path: '/ready'
+      fullPath: '/api/health/ready'
+      preLoaderRoute: typeof ApiHealthReadyRouteImport
+      parentRoute: typeof ApiHealthRoute
+    }
     '/api/mcp/tools': {
       id: '/api/mcp/tools'
       path: '/api/mcp/tools'
@@ -463,6 +534,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiProjectsIdRouteImport
       parentRoute: typeof ApiProjectsRoute
     }
+    '/api/system/status': {
+      id: '/api/system/status'
+      path: '/api/system/status'
+      fullPath: '/api/system/status'
+      preLoaderRoute: typeof ApiSystemStatusRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/orchestrator/runs/$id': {
       id: '/api/orchestrator/runs/$id'
       path: '/$id'
@@ -472,6 +550,20 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface ApiHealthRouteChildren {
+  ApiHealthLiveRoute: typeof ApiHealthLiveRoute
+  ApiHealthReadyRoute: typeof ApiHealthReadyRoute
+}
+
+const ApiHealthRouteChildren: ApiHealthRouteChildren = {
+  ApiHealthLiveRoute: ApiHealthLiveRoute,
+  ApiHealthReadyRoute: ApiHealthReadyRoute,
+}
+
+const ApiHealthRouteWithChildren = ApiHealthRoute._addFileChildren(
+  ApiHealthRouteChildren,
+)
 
 interface ApiProjectsRouteChildren {
   ApiProjectsIdRoute: typeof ApiProjectsIdRoute
@@ -502,12 +594,13 @@ const rootRouteChildren: RootRouteChildren = {
   ApiBrowserQaRoute: ApiBrowserQaRoute,
   ApiChatRoute: ApiChatRoute,
   ApiGitRoute: ApiGitRoute,
-  ApiHealthRoute: ApiHealthRoute,
+  ApiHealthRoute: ApiHealthRouteWithChildren,
   ApiIdeFilesRoute: ApiIdeFilesRoute,
   ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiRunnerRoute: ApiRunnerRoute,
+  ApiSettingsRoute: ApiSettingsRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAgentsCustomRoute: ApiAgentsCustomRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
@@ -517,6 +610,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMcpToolsRoute: ApiMcpToolsRoute,
   ApiOrchestratorRepairRoute: ApiOrchestratorRepairRoute,
   ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,
+  ApiSystemStatusRoute: ApiSystemStatusRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -150,9 +150,10 @@ export function Sidebar() {
                   key={item.id}
                   type="button"
                   title={item.label}
+                  aria-current={selected ? "page" : undefined}
                   onClick={() => setView(item.id)}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs",
+                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs transition-colors",
                     selected ? "bg-raised font-medium text-ink" : "text-mist hover:bg-raised hover:text-ink",
                     collapsed && "justify-center px-0",
                   )}
@@ -200,9 +201,10 @@ export function Sidebar() {
                   key={item.id}
                   type="button"
                   title={item.label}
+                  aria-current={selected ? "page" : undefined}
                   onClick={() => setView(item.id)}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs",
+                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs transition-colors",
                     selected ? "bg-raised font-medium text-ink" : "text-mist hover:bg-raised hover:text-ink",
                     collapsed && "justify-center px-0",
                   )}

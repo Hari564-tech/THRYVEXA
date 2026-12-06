@@ -7,6 +7,7 @@ import { startAutonomousOrchestration } from "@/modules/orchestrator/engine.serv
 import { ensureOrchestrationProject, listRunsForUser } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
+import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 
 const SSE_HEADERS = {
@@ -55,6 +56,13 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
           stream?: boolean;
           autoExecute?: boolean;
         } | null;
+
+        const rl = checkRateLimit(clientKeyFromRequest(request, user.id), {
+          keyPrefix: "orchestrator_run",
+          limit: 15,
+          windowMs: 60_000,
+        });
+        if (!rl.allowed) return rateLimitResponse(rl, "Orchestrator rate limit exceeded.");
 
         const instruction = body?.instruction?.trim() ?? "";
         if (instruction.length < 3 || instruction.length > 8000) {

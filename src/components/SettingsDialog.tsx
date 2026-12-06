@@ -1,31 +1,54 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   Activity,
+  Bot,
   Bug,
   Calendar,
   Check,
   CircleDot,
+  Cpu,
   CreditCard,
   Eye,
   EyeOff,
   FileText,
   Folder,
+  FolderGit2,
   GitBranch,
   Hash,
+  KeyRound,
+  Lock,
   Mail,
   MessagesSquare,
+  Palette,
   PenTool,
   Plus,
   RefreshCw,
   Rocket,
   Server,
+  Shield,
+  Sliders,
   SlidersHorizontal,
   Trash2,
+  Wrench,
   X,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import {
+  AdvancedSettingsSection,
+  AgentSettingsSection,
+  AppearanceSection,
+  ByokKeysSection,
+  ExecutionSecuritySection,
+  GeneralPreferencesBlock,
+  InfrastructureSection,
+  IntegrationsTabsWrapper,
+  ModelConfigSection,
+  PrivacyDataSection,
+  ProvidersSection,
+  WorkspaceSettingsSection,
+} from "@/components/settings/SettingsSectionsV2";
 import {
   APP_CATALOG,
   DATADOG_SITES,
@@ -42,9 +65,17 @@ import { cn, formatCompact } from "@/lib/utils";
 
 const SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
-  { id: "apps", label: "Apps", icon: MessagesSquare },
-  { id: "mcp", label: "MCP", icon: Server },
-  { id: "datadog", label: "Datadog", icon: Activity },
+  { id: "appearance", label: "Appearance", icon: Palette },
+  { id: "providers", label: "Model Providers", icon: Cpu },
+  { id: "model-config", label: "Model Config", icon: Sliders },
+  { id: "api-keys", label: "API Keys (BYOK)", icon: KeyRound },
+  { id: "agents", label: "Agent Settings", icon: Bot },
+  { id: "workspace", label: "Workspace", icon: FolderGit2 },
+  { id: "security", label: "Execution & Security", icon: Shield },
+  { id: "infrastructure", label: "Server & Infra", icon: Server },
+  { id: "integrations", label: "Integrations", icon: MessagesSquare },
+  { id: "privacy", label: "Privacy & Data", icon: Lock },
+  { id: "advanced", label: "Advanced", icon: Wrench },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -67,7 +98,7 @@ const APP_ICONS: Record<AppId, LucideIcon> = {
 export function SettingsDialog() {
   const open = useTYC((s) => s.settingsOpen);
   const setOpen = useTYC((s) => s.setSettingsOpen);
-  const [section, setSection] = useState<SectionId>("apps");
+  const [section, setSection] = useState<SectionId>("general");
   const titleId = useId();
 
   useEffect(() => {
@@ -91,14 +122,16 @@ export function SettingsDialog() {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="settings-in relative flex h-[min(100dvh,760px)] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl border border-line bg-panel shadow-none sm:rounded-3xl"
+        className="settings-in relative flex h-[min(100dvh,780px)] w-full max-w-5xl flex-col overflow-hidden rounded-t-3xl border border-line bg-panel shadow-none sm:rounded-3xl"
       >
         <header className="flex items-start gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-lg font-semibold tracking-tight">
-              Settings
+              NEXUS IDE Settings Center
             </h2>
-            <p className="mt-0.5 text-sm text-mist">Connect apps, MCP servers, and Datadog to {TYC_PROJECT}.</p>
+            <p className="mt-0.5 text-sm text-mist">
+              Configure appearance, models, BYOK keys, 15 agents, workspace policy, infrastructure & integrations for {TYC_PROJECT}.
+            </p>
           </div>
           <ConnectionSummary />
           <Button variant="ghost" size="iconSm" aria-label="Close settings" onClick={() => setOpen(false)}>
@@ -107,7 +140,7 @@ export function SettingsDialog() {
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
-          <nav className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2 sm:w-44 sm:flex-col sm:border-r sm:border-b-0 sm:px-2 sm:py-3">
+          <nav className="custom-scroll flex gap-1 overflow-x-auto border-b border-line px-3 py-2 sm:w-52 sm:shrink-0 sm:flex-col sm:overflow-y-auto sm:border-r sm:border-b-0 sm:px-2.5 sm:py-3">
             {SECTIONS.map((item) => {
               const Icon = item.icon;
               const selected = section === item.id;
@@ -117,21 +150,37 @@ export function SettingsDialog() {
                   type="button"
                   onClick={() => setSection(item.id)}
                   className={cn(
-                    "flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-sm",
-                    selected ? "bg-raised text-ink" : "text-mist hover:bg-raised hover:text-ink",
+                    "flex h-9 shrink-0 items-center gap-2 rounded-lg px-3 text-xs font-medium transition-colors",
+                    selected
+                      ? "bg-accent/15 text-ink ring-1 ring-accent/30"
+                      : "text-mist hover:bg-raised hover:text-ink",
                   )}
                 >
-                  <Icon className="size-4 shrink-0" />
-                  {item.label}
+                  <Icon className="size-3.5 shrink-0" />
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
           </nav>
-          <div className="custom-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+          <div className="custom-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
             {section === "general" && <GeneralSection onClose={() => setOpen(false)} />}
-            {section === "apps" && <AppsSection />}
-            {section === "mcp" && <McpSection />}
-            {section === "datadog" && <DatadogSection />}
+            {section === "appearance" && <AppearanceSection />}
+            {section === "providers" && <ProvidersSection />}
+            {section === "model-config" && <ModelConfigSection />}
+            {section === "api-keys" && <ByokKeysSection />}
+            {section === "agents" && <AgentSettingsSection />}
+            {section === "workspace" && <WorkspaceSettingsSection />}
+            {section === "security" && <ExecutionSecuritySection />}
+            {section === "infrastructure" && <InfrastructureSection />}
+            {section === "integrations" && (
+              <IntegrationsTabsWrapper
+                appsPanel={<AppsSection />}
+                mcpPanel={<McpSection />}
+                datadogPanel={<DatadogSection />}
+              />
+            )}
+            {section === "privacy" && <PrivacyDataSection onClose={() => setOpen(false)} />}
+            {section === "advanced" && <AdvancedSettingsSection />}
           </div>
         </div>
       </div>
@@ -172,6 +221,7 @@ function GeneralSection({ onClose }: { onClose: () => void }) {
         <Stat label="Session usage" value={`${formatCompact(tokensUsed)} tokens · ${lastLatency.toFixed(1)}s`} />
       </div>
       <CoreStatus />
+      <GeneralPreferencesBlock />
       <p className="text-xs text-mist">
         Server copy: {sync.state === "live" ? "saved" : sync.state === "saving" ? "saving" : sync.state === "offline" ? "offline, this browser only" : "starting"}
         {sync.revision > 0 ? ` · revision ${sync.revision}` : ""}

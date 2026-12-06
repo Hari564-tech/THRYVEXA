@@ -8,6 +8,7 @@ import {
 import {
   FileConflictError,
   ProtectedPathError,
+  createWorkspaceDirectoryMutation,
   deleteWorkspaceFileMutation,
   listChangeSets,
   patchWorkspaceFileMutation,
@@ -79,7 +80,7 @@ export const Route = createFileRoute("/api/ide-files")({
         try {
           const user = await requireApiUser(request);
           const body = (await request.json().catch(() => null)) as {
-            action?: "write" | "create" | "patch" | "rename" | "delete" | "rollback";
+            action?: "write" | "create" | "patch" | "rename" | "delete" | "rollback" | "mkdir";
             projectId?: string;
             path?: string;
             content?: string;
@@ -157,6 +158,19 @@ export const Route = createFileRoute("/api/ide-files")({
               path: body.path,
             });
             return Response.json({ ok: true, ...result });
+          }
+
+          if (body.action === "mkdir") {
+            if (typeof body.path !== "string" || !body.path.trim()) {
+              return Response.json({ ok: false, error: "path is required." }, { status: 400 });
+            }
+            const result = await createWorkspaceDirectoryMutation({
+              userId: user.id,
+              projectId: project.id,
+              workspaceRoot,
+              path: body.path,
+            });
+            return Response.json({ ok: true, ...result }, { status: 201 });
           }
 
           if (body.action === "rollback") {

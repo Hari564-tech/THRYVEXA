@@ -1,26 +1,63 @@
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FileInput } from "lucide-react";
+import { toast } from "sonner";
+import { useIdeStore } from "@/lib/ide-store";
 
 function CodeBlock({ code, lang }: { code: string; lang: string }) {
   const [copied, setCopied] = useState(false);
+  const [applied, setApplied] = useState(false);
+
+  const [rawLang, explicitPath] = lang.includes(":") ? lang.split(":", 2) : [lang, ""];
+  const displayLang = rawLang.trim() || "code";
+
+  const applyToEditor = async () => {
+    const store = useIdeStore.getState();
+    const targetPath = explicitPath.trim() || store.activeTabPath;
+    if (!targetPath) {
+      toast.info("Open a file tab in the editor first to apply this code block.");
+      return;
+    }
+    if (explicitPath.trim() && store.activeTabPath !== targetPath) {
+      await store.openFile(targetPath);
+    }
+    useIdeStore.getState().updateTabContent(targetPath, code);
+    setApplied(true);
+    toast.success(`Staged changes in ${targetPath} buffer (use Ctrl+S to save cleanly)`);
+    setTimeout(() => setApplied(false), 1800);
+  };
+
   return (
     <div className="group relative my-3 overflow-hidden rounded-xl border border-line bg-void">
-      <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-        <span className="font-mono text-xs text-mist uppercase">{lang || "code"}</span>
-        <button
-          type="button"
-          className="inline-flex size-8 items-center justify-center rounded-md text-mist hover:bg-raised hover:text-ink"
-          onClick={async () => {
-            await navigator.clipboard.writeText(code);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1400);
-          }}
-          aria-label="Copy code"
-        >
-          {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
-        </button>
+      <div className="flex items-center justify-between gap-2 border-b border-line px-3 py-1.5">
+        <span className="truncate font-mono text-xs text-mist uppercase">
+          {displayLang}
+          {explicitPath.trim() ? ` · ${explicitPath.trim()}` : ""}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-[11px] text-mist hover:bg-raised hover:text-ink"
+            onClick={() => void applyToEditor()}
+            title="Apply snippet to Monaco Editor buffer (staged unsaved for review)"
+          >
+            {applied ? <Check className="size-3 text-ok" /> : <FileInput className="size-3 text-accent" />}
+            <span>{applied ? "Staged" : "Apply"}</span>
+          </button>
+          <button
+            type="button"
+            className="inline-flex size-7 items-center justify-center rounded-md text-mist hover:bg-raised hover:text-ink"
+            onClick={async () => {
+              await navigator.clipboard.writeText(code);
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1400);
+            }}
+            aria-label="Copy code"
+          >
+            {copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+          </button>
+        </div>
       </div>
-      <pre className="custom-scroll overflow-x-auto p-3 font-mono text-sm leading-relaxed text-ink">
+      <pre className="custom-scroll overflow-x-auto p-3 font-mono text-xs leading-relaxed text-ink">
         <code>{code}</code>
       </pre>
     </div>

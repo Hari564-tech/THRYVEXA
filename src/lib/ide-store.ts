@@ -220,6 +220,9 @@ interface IdeState {
   closeTab: (path: string) => void;
   saveFileToDisk: (path: string) => Promise<{ ok: boolean; error?: string }>;
   createWorkspaceFile: (path: string, content?: string) => Promise<{ ok: boolean; error?: string }>;
+  createWorkspaceFolder: (path: string) => Promise<{ ok: boolean; error?: string }>;
+  renameWorkspaceFile: (fromPath: string, toPath: string) => Promise<{ ok: boolean; error?: string }>;
+  deleteWorkspaceFile: (path: string) => Promise<{ ok: boolean; error?: string }>;
   loadChangeSets: () => Promise<void>;
   rollbackChange: (changeSetId: string) => Promise<{ ok: boolean; error?: string }>;
   executeTerminalCommand: (command: string, approved?: boolean) => Promise<{ ok: boolean; requiresApproval?: boolean }>;
@@ -703,6 +706,81 @@ export const useIdeStore = create<IdeState>()(
           return { ok: true };
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : "Create file failed." };
+        }
+      },
+
+      createWorkspaceFolder: async (path) => {
+        const clean = path.trim();
+        if (!clean) return { ok: false, error: "Folder path is required." };
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "mkdir", path: clean }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string };
+          if (!res.ok || !data.ok) {
+            return { ok: false, error: data.error || "Failed to create folder." };
+          }
+          await get().loadTree();
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : "Create folder failed." };
+        }
+      },
+
+      renameWorkspaceFile: async (fromPath, toPath) => {
+        const cleanFrom = fromPath.trim();
+        const cleanTo = toPath.trim();
+        if (!cleanFrom || !cleanTo) return { ok: false, error: "Source and target paths are required." };
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "rename", fromPath: cleanFrom, toPath: cleanTo }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string; changeSet?: ChangeSetRecord };
+          if (!res.ok || !data.ok) {
+            return { ok: false, error: data.error || "Failed to rename path." };
+          }
+          const nextTabs = get().tabs.map((t) =>
+            t.path === cleanFrom
+              ? { ...t, path: cleanTo, name: cleanTo.split("/").pop() || cleanTo }
+              : t,
+          );
+          set({
+            tabs: nextTabs,
+            activeTabPath: get().activeTabPath === cleanFrom ? cleanTo : get().activeTabPath,
+            changeSets: data.changeSet ? [data.changeSet, ...get().changeSets.slice(0, 39)] : get().changeSets,
+          });
+          await Promise.all([get().loadTree(), get().loadStatus()]);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : "Rename request failed." };
+        }
+      },
+
+      deleteWorkspaceFile: async (path) => {
+        const clean = path.trim();
+        if (!clean) return { ok: false, error: "Path is required." };
+        try {
+          const res = await fetch("/api/ide-files", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ action: "delete", path: clean }),
+          });
+          const data = (await res.json()) as { ok?: boolean; error?: string; changeSet?: ChangeSetRecord };
+          if (!res.ok || !data.ok) {
+            return { ok: false, error: data.error || "Failed to delete file." };
+          }
+          get().closeTab(clean);
+          if (data.changeSet) {
+            set({ changeSets: [data.changeSet, ...get().changeSets.slice(0, 39)] });
+          }
+          await Promise.all([get().loadTree(), get().loadStatus()]);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : "Delete request failed." };
         }
       },
 

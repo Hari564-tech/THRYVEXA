@@ -1,4 +1,4 @@
-import { streamChat } from "./ai-client";
+import { streamChat, type ChatAttachmentPayload } from "./ai-client";
 import { findBot } from "./bots";
 import { answerLocally, isSocial, type CortexInput } from "./cortex";
 import { useCrew } from "./crew-store";
@@ -72,12 +72,19 @@ export function stopGeneration() {
   else store.setThinking(false);
 }
 
+export interface SendPromptOptions {
+  chatMode?: "ask" | "plan" | "build" | "debug" | "review" | "agent";
+  agentId?: string;
+  attachments?: ChatAttachmentPayload[];
+}
+
 async function runTurn(opts: {
   conversationId: string;
   assistantId: string;
   history: CortexInput["messages"];
   userContent: string;
   started: number;
+  promptOpts?: SendPromptOptions;
 }) {
   const input = localInputFrom(opts.history);
   if (isSocial(opts.userContent)) {
@@ -103,6 +110,9 @@ async function runTurn(opts: {
     const { text, tokens } = await streamChat({
       messages: opts.history,
       mode: useTYC.getState().mode,
+      chatMode: opts.promptOpts?.chatMode,
+      agentId: opts.promptOpts?.agentId,
+      attachments: opts.promptOpts?.attachments,
       tools: useTYC.getState().tools,
       model: useTYC.getState().model,
       botId: useTYC.getState().activeBot,
@@ -150,7 +160,7 @@ async function runTurn(opts: {
   }
 }
 
-export async function sendPrompt(content: string) {
+export async function sendPrompt(content: string, promptOpts?: SendPromptOptions) {
   const text = content.trim();
   if (!text) return false;
   let store = useTYC.getState();
@@ -189,7 +199,7 @@ export async function sendPrompt(content: string) {
     const history = (convo?.messages ?? [])
       .filter((m) => m.id !== assistantId && m.content)
       .map((m) => ({ role: m.role, content: m.content }));
-    await runTurn({ conversationId, assistantId, history, userContent: text, started });
+    await runTurn({ conversationId, assistantId, history, userContent: text, started, promptOpts });
   } finally {
     clearInterval(timer);
     const after = useTYC.getState();

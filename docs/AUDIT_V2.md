@@ -1,0 +1,26 @@
+# NEXUS IDE — Phase 1 Technical Audit V2
+
+Branch Checkpoint: `backup/pre-nexus-v2` (from `feat/nexus-ide-m13` @ `1861e63`)  
+Working Branch: `feat/nexus-v2`  
+Audit Date: 2026-12-06
+
+## 1. Existing Verified Baseline (`M0`–`M13`)
+- **Frontend & Routing**: TanStack Start + React 19 + Vite 8 + Tailwind CSS v4 + Zustand (`ide-store.ts`, `store.ts`, `crew-store.ts`, `integrations-store.ts`, `library-store.ts`), dark navy theme tokens, Monaco Editor (`editor.worker`), Recharts analytics.
+- **Auth & Isolation**: Better Auth email/password (`migrations/0001_auth.sql`, `/login`, `/api/auth/$`), `requireApiUser` (`401`), per-user `ide_projects` and `ide_agents` `403` ownership checks.
+- **AI Gateway & 15 Agents**: OpenRouter `/api/v1/models` + `/api/v1/key` BYOK header forwarding (`x-openrouter-key`), Groq & Gemini fallbacks, 15 specialized agents (`catalog.ts`), DAG orchestrator (`engine.server.ts`) executing atomic file writes (`writeWorkspaceFileMutation`) + `runRestrictedCommand` tests, plus bounded `repair-loop.server.ts`.
+- **Workspace Tools**: Path-guarded reader/writer (`ide_change_sets` rollback), symbol indexer & memory (`ide_project_memory`), Playwright QA (`/api/browser-qa`), SSRF-safe MCP `tools/list` & approval-gated `tools/call` (`/api/mcp/tools`), Git/GitHub Sync (`/api/git`), Deployment Readiness (`/api/deploy/readiness`).
+
+## 2. Identified Gaps Addressed in V2 Upgrade
+
+| Area | Current Implementation | Expected Implementation | Root Cause | Files Affected | Verification Method |
+| --- | --- | --- | --- | --- | --- |
+| **Chat Composer & Modes** | 2-row textarea + active file pill in `RightIntelligencePanel` & plain `ChatInput`; no slash commands, no `@` mentions, no attachments, no mode selector, no apply-code action | Adaptive multiline composer with `Ask`/`Plan`/`Build`/`Debug`/`Review`/`Agent` modes, `/slash` command menu, `@file`/`@agent` mentions, validated image/file/selection attachments, copy/apply code actions, honest activity states | Chat evolved earlier in standalone `ChatWindow` while IDE panel received minimal M2 form | `NexusChatComposer.tsx`, `RightIntelligencePanel.tsx`, `send-prompt.ts`, `api/chat.ts` | Unit tests + Playwright composer, Enter/Shift+Enter, slash menu, attachment checks |
+| **Settings Center & Persistence** | 4-tab `SettingsDialog` (`General`, `Apps`, `MCP`, `Datadog`) with `localStorage`-only integration prefs and no DB user settings API | Complete 12-section Settings Center (`General`, `Appearance`, `Model Providers`, `Model Config`, `API Keys`, `Agents`, `Workspace`, `Security`, `Infrastructure`, `Integrations`, `Privacy & Data`, `Advanced`) persisted in `ide_user_settings` via `/api/settings` | `ide_user_settings` table migrated in `0003_nexus_ide.sql` without API/UI binding | `user-settings.server.ts`, `api/settings.ts`, `preferences-store.ts`, `SettingsDialog.tsx`, `styles.css` | PGLite settings test + `/api/settings` auth (`401`/`200`) + theme/font persistence QA |
+| **Backend Health & Rate Limiting** | Basic `/api/health` only; no `/api/health/live`, `/api/health/ready`, `/api/system/status`, or per-IP/user rate limiter | Explicit liveness/readiness probes, full infrastructure status aggregator (`/api/system/status`), sliding-window rate limiter on chat/runner/orchestrator/QA endpoints | Initial focus was core functionality & PGLite/Nitro bring-up | `rate-limit.server.ts`, `status.server.ts`, `api/system/status.ts`, `api/health/live.ts`, `api/health/ready.ts` | Rate-limit unit tests (`429`) + live probe tests against `:8080` |
+| **Explorer & Monaco UX** | Explorer lacks folder creation, inline rename, approval-gated delete, and Git dirty indicators; Monaco lacks breadcrumbs, Find/Replace trigger, Undo/Redo bar, and font sync | Complete Explorer operations (`mkdir`, rename, delete confirmation, Git status markers) and Monaco breadcrumbs, Find/Replace, Undo/Redo, font settings sync | M2/M7 scoped Explorer/Monaco to read/create/save/rollback MVP | `ExplorerPane.tsx`, `MonacoPane.tsx`, `TopNav.tsx`, `Sidebar.tsx`, `ide-store.ts`, `api/ide-files.ts`, `workspace-writer.server.ts` | Unit test for `mkdir` + Playwright interactive Explorer/Monaco/TopNav QA |
+| **Theme & Motion System** | Dark-only root CSS variables; no light/system theme or `prefers-reduced-motion` guards | Clean Dark + Light + System CSS token overrides, UI density, accent picker, and deliberate `prefers-reduced-motion` compliant transitions | Base `@theme` shipped dark palette only | `src/styles.css`, `src/routes/__root.tsx`, `preferences-store.ts` | Playwright visual review in dark & light themes + `0` horizontal overflow |
+
+## 3. Risks & Safeguards
+- **Auth & PGLite compatibility**: Keep `migrations/0001_auth.sql`–`0003_nexus_ide.sql` intact without destructive schema changes (`ide_user_settings` already supports `layout_preferences` JSONB!).
+- **BYOK Secret Safety**: Store ONLY non-sensitive preferences in `ide_user_settings` & `preferences-store.ts`; OpenRouter/provider BYOK keys remain memory/sessionStorage only.
+- **No Unauthenticated Mutation**: All `/api/settings`, `/api/ide-files` POST mutations (`mkdir`, `rename`, `delete`), `/api/runner`, and `/api/orchestrator/*` enforce `requireApiUser` (`401`) and path/command guards.
