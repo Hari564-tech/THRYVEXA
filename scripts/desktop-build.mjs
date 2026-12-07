@@ -57,14 +57,13 @@ async function main() {
     throw new Error("Expected .desktop-output/server/index.mjs after desktop Vite/Nitro build.");
   }
 
-  // Never double-bundle Electron/Playwright binaries inside the embedded server payload
+  // Never double-bundle Electron build/runtime binaries inside the embedded server payload
+  // Keep playwright / playwright-core (pure JS drivers, ~18 MB) so in-app Browser QA works in packaged desktop
   for (const redundantPkg of [
     "electron",
     "@electron",
     "@electron-internal",
     "electron-builder",
-    "playwright",
-    "playwright-core",
   ]) {
     rmSync(join(DESKTOP_OUT, "server", "node_modules", redundantPkg), {
       recursive: true,

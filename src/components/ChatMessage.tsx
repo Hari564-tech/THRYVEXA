@@ -1,4 +1,5 @@
-import { Copy, ExternalLink, RefreshCw, Share2, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
+import { useState } from "react";
+import { AlertCircle, CheckCircle2, Copy, ExternalLink, KeyRound, Mail, RefreshCw, Send, Server, Settings, Share2, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Message } from "@/lib/types";
 import { findBot } from "@/lib/bots";
@@ -21,7 +22,10 @@ export function ChatMessage({
 }) {
   const react = useTYC((s) => s.reactToMessage);
   const setPreview = useTYC((s) => s.setPreview);
+  const openSettingsSection = useTYC((s) => s.openSettingsSection);
   const phase = useTYC((s) => s.thinkingPhase);
+  const [gmailSending, setGmailSending] = useState(false);
+  const [gmailSentDetail, setGmailSentDetail] = useState<string | null>(null);
   const isUser = message.role === "user";
   const bot = findBot(botId);
 
@@ -61,6 +65,43 @@ export function ChatMessage({
   const title = htmlToPreview ? siteTitleFrom(htmlToPreview, "Website") : "";
   const showSiteCard = site.building || site.complete || Boolean(htmlToPreview);
 
+  const gmailMatch = !message.streaming ? message.content.match(/```gmail-action\s*\r?\n([\s\S]*?)```/i) : null;
+  let parsedGmail: { to?: string; subject?: string; body?: string } | null = null;
+  if (gmailMatch?.[1]) {
+    try {
+      const candidate = JSON.parse(gmailMatch[1].trim()) as { to?: string; subject?: string; body?: string };
+      if (candidate?.to && candidate?.subject && candidate?.body) parsedGmail = candidate;
+    } catch {
+      parsedGmail = null;
+    }
+  }
+
+  const handleSendGmailAction = async () => {
+    if (!parsedGmail) return;
+    setGmailSending(true);
+    try {
+      const res = await fetch("/api/connectors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "send_gmail",
+          to: parsedGmail.to,
+          subject: parsedGmail.subject,
+          body: parsedGmail.body,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; detail?: string; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || "Failed to send email via Gmail.");
+        return;
+      }
+      setGmailSentDetail(data.detail || "Sent directly via Gmail");
+      toast.success(data.detail || "Email sent directly via Gmail!");
+    } finally {
+      setGmailSending(false);
+    }
+  };
+
   return (
     <div className="w-full">
       <div className="mb-2 flex items-center gap-2">
@@ -79,6 +120,63 @@ export function ChatMessage({
           phase={phase}
         />
       )}
+      {message.error ? (
+        <div className="my-2 rounded-xl border border-danger/35 bg-danger/10 p-3.5 text-xs text-ink">
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-danger" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <p className="font-medium text-ink">{message.error}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {message.errorCode === "AI_NOT_CONFIGURED" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openSettingsSection("api-keys")}
+                      className="inline-flex h-7 items-center gap-1 rounded-md bg-accent px-2.5 text-[11px] font-medium text-accent-fg hover:opacity-90"
+                    >
+                      <KeyRound className="size-3" />
+                      Connect OpenRouter
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSettingsSection("ollama")}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-[11px] font-medium text-ink hover:bg-raised"
+                    >
+                      <Server className="size-3 text-accent" />
+                      Connect Local Ollama
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openSettingsSection("providers")}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-[11px] font-medium text-mist hover:text-ink"
+                    >
+                      <Settings className="size-3" />
+                      Open Model Settings
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => openSettingsSection("providers")}
+                    className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-[11px] font-medium text-mist hover:text-ink"
+                  >
+                    <Settings className="size-3" />
+                    Check Provider Settings
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void regenerateLast()}
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2.5 text-[11px] font-medium text-ink hover:bg-raised"
+                >
+                  <RefreshCw className="size-3" />
+                  Retry
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {site.text ? <Markdown content={site.text} caret={Boolean(message.streaming) && !site.building} /> : null}
       {showSiteCard && (
         <button
@@ -110,6 +208,48 @@ export function ChatMessage({
           ) : null}
         </button>
       )}
+      {parsedGmail ? (
+        <div className="mt-3 space-y-2 rounded-xl border border-line bg-panel p-3.5 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 font-semibold text-ink">
+              <Mail className="size-3.5 text-accent" />
+              Gmail Action Draft
+            </span>
+            <span className="font-mono text-[11px] text-mist">To: {parsedGmail.to}</span>
+          </div>
+          <div className="text-[11px] text-mist">
+            <strong className="text-ink">Subject:</strong> {parsedGmail.subject}
+          </div>
+          <pre className="max-h-32 overflow-y-auto rounded-lg border border-line bg-void p-2.5 font-sans text-[11px] whitespace-pre-wrap text-mist">
+            {parsedGmail.body}
+          </pre>
+          {gmailSentDetail ? (
+            <div className="flex items-center gap-1.5 text-[11px] text-ok">
+              <CheckCircle2 className="size-3.5" />
+              {gmailSentDetail}
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={gmailSending}
+                onClick={() => void handleSendGmailAction()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-semibold text-accent-fg disabled:opacity-40"
+              >
+                <Send className="size-3.5" />
+                {gmailSending ? "Sending via Gmail..." : "Send Directly via Gmail"}
+              </button>
+              <button
+                type="button"
+                onClick={() => openSettingsSection("integrations")}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-[11px] text-mist hover:text-ink"
+              >
+                Configure Gmail Account
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
       {!message.streaming && message.content && (
         <div className="mt-2 flex items-center gap-0.5 text-mist">
           <IconBtn
@@ -140,6 +280,12 @@ export function ChatMessage({
           <IconBtn label="Read aloud" onClick={speak}>
             <Volume2 className="size-3.5" />
           </IconBtn>
+          {message.usage ? (
+            <span className="ml-auto font-mono text-[10px] text-dim">
+              {message.provider ? `${message.provider} · ` : ""}
+              {message.usage.totalTokens} tok ({message.usage.source})
+            </span>
+          ) : null}
         </div>
       )}
     </div>

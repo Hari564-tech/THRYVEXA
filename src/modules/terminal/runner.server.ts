@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { classifyCommand } from "../security/command-policy.ts";
-import { resolveSafeWorkspacePath } from "../security/path-guard.ts";
+import { isProtectedWorkspacePath, resolveSafeWorkspacePath } from "../security/path-guard.ts";
 import { redactSecrets } from "../security/redact.ts";
 
 export class CommandBlockedError extends Error {
@@ -92,6 +92,7 @@ const ALLOWED_BINARIES = new Set([
   "pnpm",
   "yarn",
   "git",
+  "gh",
   "tsc",
   "eslint",
   "prettier",
@@ -100,6 +101,12 @@ const ALLOWED_BINARIES = new Set([
   "ls",
   "dir",
   "pwd",
+  "get-location",
+  "echo",
+  "cat",
+  "head",
+  "tail",
+  "get-content",
   "whoami",
   "which",
   "where",
@@ -277,7 +284,20 @@ function runBuiltinSafeInspect(
   started: number,
   tier: string,
 ): RunnerResult {
-  if (bin === "pwd") {
+  if (bin === "echo") {
+    const safeOut = redactSecrets(args.join(" "));
+    return {
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      durationMs: Date.now() - started,
+      tier,
+      stdout: `${safeOut}\n`,
+      stderr: "",
+      diagnostics: [],
+    };
+  }
+  if (bin === "pwd" || bin === "get-location") {
     return {
       ok: true,
       exitCode: 0,
@@ -285,6 +305,55 @@ function runBuiltinSafeInspect(
       durationMs: Date.now() - started,
       tier,
       stdout: `${cwd}\n`,
+      stderr: "",
+      diagnostics: [],
+    };
+  }
+  if (bin === "cat" || bin === "get-content" || bin === "head" || bin === "tail") {
+    const targetArg = args.find((a) => !a.startsWith("-"));
+    if (!targetArg) {
+      return {
+        ok: false,
+        exitCode: 1,
+        timedOut: false,
+        durationMs: Date.now() - started,
+        tier,
+        stdout: "",
+        stderr: `${bin}: missing file path argument.\n`,
+        diagnostics: [],
+      };
+    }
+    const resolved = resolveSafeWorkspacePath(workspaceRoot, targetArg);
+    const prot = isProtectedWorkspacePath(resolved.relativePath);
+    if (prot.protected) {
+      throw new CommandBlockedError(prot.reason || `Access to "${resolved.relativePath}" is blocked.`);
+    }
+    if (!existsSync(resolved.absolutePath)) {
+      return {
+        ok: false,
+        exitCode: 1,
+        timedOut: false,
+        durationMs: Date.now() - started,
+        tier,
+        stdout: "",
+        stderr: `${bin}: ${resolved.relativePath}: No such file\n`,
+        diagnostics: [],
+      };
+    }
+    const lines = readFileSync(resolved.absolutePath, "utf8").slice(0, 64_000).split(/\r?\n/);
+    const slice =
+      bin === "head"
+        ? lines.slice(0, 40)
+        : bin === "tail"
+          ? lines.slice(-40)
+          : lines.slice(0, 400);
+    return {
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      durationMs: Date.now() - started,
+      tier,
+      stdout: `${redactSecrets(slice.join("\n"))}\n`,
       stderr: "",
       diagnostics: [],
     };
@@ -395,7 +464,17 @@ export async function runRestrictedCommand(options: {
   const timeoutMs = Math.max(1_000, Math.min(90_000, options.timeoutMs ?? 30_000));
   const started = Date.now();
 
-  if (lowerBin === "dir" || lowerBin === "ls" || lowerBin === "pwd") {
+  if (
+    lowerBin === "dir" ||
+    lowerBin === "ls" ||
+    lowerBin === "pwd" ||
+    lowerBin === "get-location" ||
+    lowerBin === "echo" ||
+    lowerBin === "cat" ||
+    lowerBin === "get-content" ||
+    lowerBin === "head" ||
+    lowerBin === "tail"
+  ) {
     const res = runBuiltinSafeInspect(lowerBin, args, cwd, options.workspaceRoot, started, verdict.tier);
     if (res.stdout) options.onChunk?.("stdout", res.stdout);
     return res;

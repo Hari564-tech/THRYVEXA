@@ -58,8 +58,10 @@ const DEV_STATE: CurrentUserState = { user: DEV_USER, isPending: false };
  * call keeps a stable hook order across every render of a given component.
  */
 export function useCurrentUserState(): CurrentUserState {
-  if (!authEnabled) return DEV_STATE;
-  // eslint-disable-next-line react-hooks/rules-of-hooks -- authEnabled is constant for the app's lifetime
+  const desktopBridge =
+    typeof window !== "undefined" ? (window as { nexusDesktop?: unknown }).nexusDesktop : undefined;
+  if (!authEnabled && !import.meta.env.PROD && !desktopBridge) return DEV_STATE;
+  // eslint-disable-next-line react-hooks/rules-of-hooks -- environment flags are constant for the app's lifetime
   return useSessionUserState();
 }
 

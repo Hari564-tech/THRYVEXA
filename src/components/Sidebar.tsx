@@ -180,13 +180,17 @@ export function Sidebar() {
             <button
               type="button"
               title="MCP Integrations"
-              onClick={() => setSettingsOpen(true)}
+              aria-current={view === "mcp" ? "page" : undefined}
+              onClick={() => setView("mcp")}
               className={cn(
-                "tvx-interactive flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-mist hover:bg-raised hover:text-ink",
+                "tvx-interactive flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs",
+                view === "mcp"
+                  ? "bg-accent/15 font-medium text-ink ring-1 ring-accent/25"
+                  : "text-mist hover:bg-raised hover:text-ink",
                 collapsed && "justify-center px-0",
               )}
             >
-              <Server className="size-4 shrink-0" />
+              <Server className={cn("size-4 shrink-0", view === "mcp" && "text-accent")} />
               {!collapsed && <span className="truncate">MCP</span>}
             </button>
           </div>

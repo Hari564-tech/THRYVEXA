@@ -27,6 +27,7 @@ import { useTYC } from "@/lib/store";
 import { cn, formatCompact } from "@/lib/utils";
 import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { DEFAULT_MODEL_CATALOG } from "@/modules/model-gateway/registry";
+import { ModelProvidersVaultPanel } from "@/components/settings/ModelProvidersVaultPanel";
 import type { RoutingMode } from "@/modules/model-gateway/types";
 import type { BotId } from "@/lib/bots";
 
@@ -215,7 +216,6 @@ const ROUTING_MODES: { id: RoutingMode; label: string; desc: string }[] = [
 export function ModelsGatewayView() {
   const routingMode = useIdeStore((s) => s.routingMode);
   const setRoutingMode = useIdeStore((s) => s.setRoutingMode);
-  const ideStatus = useIdeStore((s) => s.ideStatus);
   const byokKeyMasked = useIdeStore((s) => s.byokKeyMasked);
   const byokStatus = useIdeStore((s) => s.byokStatus);
   const byokTesting = useIdeStore((s) => s.byokTesting);
@@ -335,23 +335,8 @@ export function ModelsGatewayView() {
         ))}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {(ideStatus?.llm?.providers ?? []).map((p) => (
-          <div key={p.id} className="rounded-xl border border-line bg-panel p-4">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-ink">{p.label}</span>
-              <span
-                className={cn(
-                  "rounded px-2 py-0.5 font-mono text-[10px]",
-                  p.active ? "bg-ok/15 text-ok" : p.configured ? "bg-accent/15 text-accent" : "bg-void text-dim",
-                )}
-              >
-                {p.active ? "Active" : p.configured ? "Ready" : "Off"}
-              </span>
-            </div>
-            <p className="mt-1.5 text-xs text-mist">{p.note}</p>
-          </div>
-        ))}
+      <div className="rounded-2xl border border-line bg-panel p-4">
+        <ModelProvidersVaultPanel />
       </div>
 
       <div className="space-y-3 rounded-xl border border-line bg-panel p-4">
@@ -670,19 +655,84 @@ export function TestingView() {
 
 export function DeploymentView() {
   const ideStatus = useIdeStore((s) => s.ideStatus);
+  const setView = useTYC((s) => s.setView);
+  const [report, setReport] = useState<{
+    ok?: boolean;
+    buildArtifactsReady?: boolean;
+    secretFindings?: string[];
+    checks?: { name: string; ok: boolean; detail: string }[];
+  } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [logOut, setLogOut] = useState<string>("");
+
+  const loadReadiness = async () => {
+    setBusy("check");
+    try {
+      const res = await fetch("/api/deploy/readiness");
+      const data = await res.json();
+      setReport(data);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  useEffect(() => {
+    void loadReadiness();
+  }, []);
+
+  const runAction = async (kind: "build" | "health" | "prepare") => {
+    setBusy(kind);
+    setLogOut("");
+    try {
+      if (kind === "build") {
+        const res = await fetch("/api/runner", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: "npm run build" }),
+        });
+        const data = await res.json();
+        setLogOut(data.ok ? `Build passed cleanly:\n${data.stdout || ""}` : `Build failed:\n${data.stderr || data.error || ""}`);
+        await loadReadiness();
+      } else if (kind === "health") {
+        const res = await fetch("/api/deploy/readiness", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "health_probe" }),
+        });
+        const data = await res.json();
+        setLogOut(JSON.stringify(data, null, 2));
+      } else {
+        const res = await fetch("/api/deploy/readiness", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "prepare_publish", approved: true }),
+        });
+        const data = await res.json();
+        setLogOut(
+          data.ok
+            ? `${data.message}\n\nCloudflare command:\n${data.cloudflareCommand}\n\nVercel command:\nnpx vercel --prod`
+            : data.error || "Preflight publish checks did not pass.",
+        );
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <ViewFrame
-      title="Deployment Center (Zero-Budget Beta Target)"
-      subtitle="Cloudflare Pages / Workers & Supabase free-tier readiness, secret scanning, and live /api/health probe. Live publish requires explicit Cloudflare authorization."
+      title="Deployment Center & Production Preflight"
+      subtitle="Run real workspace preflight checks, build production assets, probe server health, and publish via GitHub / Cloudflare / Vercel."
     >
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-line bg-panel p-4">
           <div className="flex items-center gap-2 text-xs text-mist">
             <Layers className="size-4 text-accent" />
-            <span>Vite / Nitro Build Target</span>
+            <span>Build Artifacts</span>
           </div>
-          <div className="mt-1.5 text-sm font-semibold text-ink">Ready (`npm run build`)</div>
+          <div className="mt-1.5 text-sm font-semibold text-ink">
+            {report?.buildArtifactsReady ? "Built (.vercel/output ready)" : "Not built yet — run Build"}
+          </div>
         </div>
         <div className="rounded-xl border border-line bg-panel p-4">
           <div className="flex items-center gap-2 text-xs text-mist">
@@ -690,21 +740,84 @@ export function DeploymentView() {
             <span>Database Target</span>
           </div>
           <div className="mt-1.5 text-sm font-semibold text-ink">
-            {ideStatus?.database === "neon" ? "Neon Postgres" : "PGLite Local + Supabase RLS SQL"}
+            {ideStatus?.database === "neon" ? "Neon / Postgres" : "PGLite Local + SQL Migrations"}
           </div>
         </div>
         <div className="rounded-xl border border-line bg-panel p-4">
           <div className="flex items-center gap-2 text-xs text-mist">
-            <Rocket className="size-4 text-ok" />
-            <span>Cloudflare Free Adapter</span>
+            <Rocket className={cn("size-4", report?.ok ? "text-ok" : "text-amber-300")} />
+            <span>Readiness Gate</span>
           </div>
-          <div className="mt-1.5 text-sm font-semibold text-ok">Cloudflare Free Ready (wrangler.toml)</div>
+          <div className={cn("mt-1.5 text-sm font-semibold", report?.ok ? "text-ok" : "text-ink")}>
+            {report ? (report.ok ? "All Preflight Checks Passed" : "Needs Attention") : "Checking..."}
+          </div>
         </div>
       </div>
 
-      <div className="rounded-xl border border-line bg-panel p-4 text-xs leading-relaxed text-mist">
-        <strong className="text-ink">Zero-Cost Beta Constraint Check:</strong> Compute-heavy autonomous agent loops and local Playwright tests run on the local companion runner (`$0`), keeping serverless requests thin and within free-tier Cloudflare & Supabase limits. Deployment tokens are never stored in browser state.
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void loadReadiness()}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-xs text-ink hover:bg-raised disabled:opacity-50"
+        >
+          {busy === "check" ? "Checking..." : "Refresh Preflight"}
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("build")}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-semibold text-accent-fg disabled:opacity-50"
+        >
+          {busy === "build" ? "Building..." : "1. Build Production Bundle"}
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("health")}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-xs text-ink hover:bg-raised disabled:opacity-50"
+        >
+          {busy === "health" ? "Probing..." : "2. Probe /api/health"}
+        </button>
+        <button
+          type="button"
+          disabled={Boolean(busy)}
+          onClick={() => void runAction("prepare")}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-ok/40 bg-ok/15 px-3 text-xs font-medium text-ok hover:bg-ok/25 disabled:opacity-50"
+        >
+          {busy === "prepare" ? "Preparing..." : "3. Prepare & Get Publish Command"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setView("github")}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-void px-3 text-xs text-mist hover:bg-raised hover:text-ink"
+        >
+          <GitBranch className="size-3.5" />
+          Open GitHub Sync & Push
+        </button>
       </div>
+
+      {report?.checks?.length ? (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {report.checks.map((c) => (
+            <div key={c.name} className="rounded-xl border border-line bg-panel p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-ink">{c.name}</span>
+                <span className={cn("font-mono text-[11px]", c.ok ? "text-ok" : "text-danger")}>
+                  {c.ok ? "PASS" : "FAIL"}
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-mist">{c.detail}</p>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {logOut ? (
+        <pre className="custom-scroll max-h-60 overflow-auto rounded-xl border border-line bg-void p-3 font-mono text-[11px] whitespace-pre-wrap text-ink">
+          {logOut}
+        </pre>
+      ) : null}
     </ViewFrame>
   );
 }
@@ -743,7 +856,9 @@ export function AnalyticsView() {
         </div>
         <div className="rounded-xl border border-line bg-panel p-4">
           <div className="text-xs text-mist">Last Response Latency</div>
-          <div className="mt-1 font-mono text-lg font-semibold text-ink">{lastLatency.toFixed(2)}s</div>
+          <div className="mt-1 font-mono text-lg font-semibold text-ink">
+            {lastLatency !== null ? `${lastLatency.toFixed(2)}s` : "Usage unavailable"}
+          </div>
         </div>
       </div>
 

@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { executeGatewayCompletion, resolveGatewayChain } from "./executor.server.ts";
+import {
+  configuredProvidersFromKeys,
+  executeGatewayCompletion,
+  resolveGatewayChain,
+} from "./executor.server.ts";
 import { mergeModelCatalogs, normalizeOpenRouterModel, testOpenRouterKey } from "./openrouter.server.ts";
+import { selectModelRoute, DEFAULT_MODEL_CATALOG } from "./registry.ts";
 
 test("normalizeOpenRouterModel parses OpenRouter pricing, modalities, and tools cleanly", () => {
   const normalized = normalizeOpenRouterModel({
@@ -86,4 +91,82 @@ test("executeGatewayCompletion retries transient 503 and falls back across provi
   assert.equal(result.attempts, 3); // 2 attempts on OpenRouter (503 + retry) -> 1 success on Groq
   assert.ok(result.estimatedCostUsd > 0);
   assert.equal(callCount, 3);
+});
+
+test("gateway honors explicit smart model selection, excludes local stub, and avoids OpenRouter on ollama slugs", async () => {
+  const configured = configuredProvidersFromKeys({});
+  assert.equal(configured.has("local"), false);
+  assert.equal(configured.size, 0);
+
+  const budgetNoKeys = selectModelRoute({
+    mode: "budget",
+    taskComplexity: "low",
+    configuredProviders: configured,
+    catalog: DEFAULT_MODEL_CATALOG,
+  });
+  assert.equal(budgetNoKeys.primary, null);
+
+  const smartSelected = selectModelRoute({
+    mode: "smart",
+    preferredModelId: "gemini-flash",
+    taskComplexity: "medium",
+    configuredProviders: new Set(["groq", "gemini"]),
+    catalog: DEFAULT_MODEL_CATALOG,
+  });
+  assert.equal(smartSelected.primary?.id, "gemini-flash");
+
+  const ollamaChain = resolveGatewayChain({
+    mode: "smart",
+    preferredModelId: "ollama/qwen2.5-coder:7b",
+    keys: { openrouterKey: "sk-or-v1-test1234567890" },
+  });
+  assert.equal(ollamaChain.some((ep) => ep.model.startsWith("ollama/")), false);
+
+  const missingCreds = await executeGatewayCompletion({
+    messages: [{ role: "user", content: "Hello" }],
+    mode: "smart",
+    keys: {},
+  });
+  assert.equal(missingCreds.ok, false);
+  assert.equal(missingCreds.attempts, 0);
+  assert.match(missingCreds.error || "", /No configured model provider/i);
+
+  // Anthropic direct native /v1/messages execution & OpenAI-compatible new providers
+  const multiProviderFetch = (async (url: string, init?: RequestInit) => {
+    if (String(url).includes("api.anthropic.com/v1/messages")) {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { system?: string; model?: string };
+      assert.equal(parsed.model, "claude-sonnet-4-20250514");
+      assert.ok(parsed.system?.includes("Helpful"));
+      return Response.json({
+        content: [{ type: "text", text: "Anthropic native response" }],
+        usage: { input_tokens: 120, output_tokens: 45 },
+      });
+    }
+    return Response.json({
+      choices: [{ message: { content: "OpenAI-compatible response" } }],
+      usage: { prompt_tokens: 50, completion_tokens: 20 },
+    });
+  }) as typeof fetch;
+
+  const anthropicRes = await executeGatewayCompletion({
+    messages: [
+      { role: "system", content: "Helpful" },
+      { role: "user", content: "Ping" },
+    ],
+    preferredModelId: "claude-sonnet-4-20250514",
+    keys: { anthropicKey: "sk-ant-test1234567890" },
+    fetchImpl: multiProviderFetch,
+  });
+  assert.equal(anthropicRes.ok, true);
+  assert.equal(anthropicRes.provider, "anthropic");
+  assert.equal(anthropicRes.text, "Anthropic native response");
+
+  const customRes = await executeGatewayCompletion({
+    messages: [{ role: "user", content: "Ping" }],
+    preferredModelId: "custom:my-local-qwen",
+    keys: { customBaseUrl: "http://127.0.0.1:1234/v1", customApiKey: "none" },
+    fetchImpl: multiProviderFetch,
+  });
+  assert.equal(customRes.ok, true);
+  assert.equal(customRes.provider, "custom");
 });

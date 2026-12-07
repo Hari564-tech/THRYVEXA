@@ -18,24 +18,53 @@ const BLOCKED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /(?:~\/\.ssh|\/etc\/shadow|\/etc\/passwd|%USERPROFILE%\\\.ssh)/i, reason: "Credential/system path access is blocked." },
   { pattern: /\b(?:nc|ncat|netcat)\b[^\n]*\s-e\s|\/dev\/tcp\//i, reason: "Reverse shell primitives are blocked." },
   { pattern: /(?:^|\s)(?:cat|type|Get-Content|printenv|env|set)\b[^\n]*\.env\b/i, reason: "Reading .env secret files via shell is blocked." },
+  { pattern: /\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|ssh|scp)\b/i, reason: "External network transfer commands are blocked in the direct-exec runner." },
+  { pattern: /\b(?:rm|Remove-Item|del|unlink)\b/i, reason: "Direct shell file deletion is blocked; use workspace rollback/delete tools instead." },
+  { pattern: /\b(?:wrangler\s+(?:deploy|publish)|vercel\s+(?:--prod|deploy))\b/i, reason: "Direct deployment CLI invocations are blocked here; use Deployment Center." },
+  { pattern: /(?:^|\s)[<>]{1,2}\s*[^\s]+/, reason: "Shell I/O redirection is blocked in the shell-free runner." },
 ];
 
 const APPROVAL_REQUIRED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bgit\s+(?:push|reset\s+--hard|clean\s+-[^\s]*f|rebase|branch\s+-D)\b/i, reason: "Git history rewrite or remote push requires explicit approval." },
   { pattern: /\b(?:npm|pnpm|yarn)\s+(?:publish|install|add|i|update|uninstall)\b/i, reason: "Dependency or registry mutation requires user approval." },
-  { pattern: /\b(?:wrangler\s+(?:deploy|publish)|vercel\s+(?:--prod|deploy)|gh\s+pr\s+merge)\b/i, reason: "External deployment or merge requires approval." },
-  { pattern: /\b(?:rm|Remove-Item|del|unlink)\b/i, reason: "File deletion via terminal requires approval." },
-  { pattern: /\b(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod|ssh|scp)\b/i, reason: "External network or remote host command requires approval." },
-  { pattern: /[<>]{1,2}\s*[^\s]+/, reason: "Shell output redirection requires review." },
+  { pattern: /\bgh\s+pr\s+(?:create|merge)\b/i, reason: "GitHub pull request mutation requires explicit approval." },
 ];
 
 const SAFE_READ_PATTERNS: RegExp[] = [
   /^git\s+(?:status|diff|log|branch|show|rev-parse)(?:\s|$)/i,
   /^(?:ls|dir|pwd|whoami|which|where|Get-Location)(?:\s|$)/i,
+  /^echo(?:\s+[^|;&><$`]+)?$/i,
   /^(?:node|npm|pnpm|tsc|git|gh)\s+(?:-v|--version|version)\s*$/i,
   /^(?:cat|head|tail|Get-Content)\s+[^|;&><$`]+$/i,
   /^(?:rg|grep|findstr|Select-String)\s+[^|;&><$`]+$/i,
 ];
+
+const POLICY_ALLOWED_BINARIES = new Set([
+  "node",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "git",
+  "gh",
+  "tsc",
+  "eslint",
+  "prettier",
+  "vitest",
+  "playwright",
+  "ls",
+  "dir",
+  "pwd",
+  "get-location",
+  "echo",
+  "cat",
+  "head",
+  "tail",
+  "get-content",
+  "whoami",
+  "which",
+  "where",
+]);
 
 const WORKSPACE_BUILD_TEST_PATTERNS: RegExp[] = [
   /^npm\s+(?:test|run\s+(?:dev|build|build:dev|typecheck|lint|format|check:auth|db:migrate))\b/i,
@@ -137,6 +166,14 @@ export function classifyCommand(rawCommand: string): CommandClassification {
     if (SAFE_READ_PATTERNS.some((p) => p.test(seg))) {
       bump("safe_read", "Read-only workspace inspection.");
       continue;
+    }
+    const firstToken = seg.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+    if (!firstToken || !POLICY_ALLOWED_BINARIES.has(firstToken)) {
+      return {
+        tier: "blocked",
+        reason: `Executable "${firstToken || seg.slice(0, 24)}" is outside the runner allowlist.`,
+        segments,
+      };
     }
     bump("approval_required", `Unrecognized command requires explicit approval: ${seg.slice(0, 64)}`);
   }

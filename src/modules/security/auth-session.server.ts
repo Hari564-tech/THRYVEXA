@@ -1,5 +1,6 @@
 import { auth, authConfigured } from "@/lib/auth/server";
 import { DEV_USER_ID, UnauthorizedError, type VerifiedUser } from "@/lib/auth/verify.server";
+import { shouldAllowDevFallbackUser } from "./auth-fallback-policy.ts";
 
 export type SessionIdentity = VerifiedUser & {
   name?: string | null;
@@ -17,7 +18,14 @@ const databaseConfigured = Boolean(process.env.DATABASE_URL?.trim());
  */
 export async function resolveRequestUser(request: Request): Promise<SessionIdentity | null> {
   if (!authConfigured) {
-    if (databaseConfigured) {
+    if (
+      !shouldAllowDevFallbackUser({
+        authConfigured,
+        databaseConfigured,
+        nodeEnv: process.env.NODE_ENV,
+        nexusDesktop: process.env.NEXUS_DESKTOP,
+      })
+    ) {
       return null;
     }
     return {

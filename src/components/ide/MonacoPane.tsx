@@ -117,14 +117,17 @@ async function ensureLocalMonaco(): Promise<MonacoComponents> {
   return monacoLoadPromise;
 }
 
-const QUICK_OPEN_FILES = [
-  { path: "README.md", label: "README.md", desc: "THRYVEXA overview & setup guide" },
-  { path: "ARCHITECTURE.md", label: "ARCHITECTURE.md", desc: "Modular THRYVEXA architecture" },
-  { path: "src/modules/agents/catalog.ts", label: "agents/catalog.ts", desc: "15 specialized autonomous agents" },
-  { path: "src/modules/security/redact.ts", label: "security/redact.ts", desc: "BYOK secret scrubbing & safety bounds" },
+const PREFERRED_QUICK_OPEN = [
+  { path: "README.md", desc: "Project overview & setup guide" },
+  { path: "package.json", desc: "Dependencies & scripts" },
+  { path: "ARCHITECTURE.md", desc: "Modular THRYVEXA architecture" },
+  { path: "index.html", desc: "Web entrypoint" },
+  { path: "src/App.tsx", desc: "Application root" },
+  { path: "src/modules/agents/catalog.ts", desc: "15 specialized autonomous agents" },
 ];
 
 export function MonacoPane() {
+  const tree = useIdeStore((s) => s.tree);
   const tabs = useIdeStore((s) => s.tabs);
   const activeTabPath = useIdeStore((s) => s.activeTabPath);
   const editorMode = useIdeStore((s) => s.editorMode);
@@ -381,17 +384,50 @@ export function MonacoPane() {
                 Ctrl/Cmd+K for commands or Ctrl/Cmd+S to commit atomic edits with SHA-256 verification and instant rollback.
               </p>
               <div className="mt-5 grid gap-2 sm:grid-cols-2">
-                {QUICK_OPEN_FILES.map((item) => (
-                  <button
-                    key={item.path}
-                    type="button"
-                    onClick={() => void openFile(item.path)}
-                    className="tvx-interactive rounded-lg border border-line bg-panel px-3 py-2.5 text-left hover:border-accent/50 hover:bg-raised"
-                  >
-                    <div className="font-mono text-xs font-medium text-ink">{item.label}</div>
-                    <div className="mt-0.5 text-xs text-mist">{item.desc}</div>
-                  </button>
-                ))}
+                {(() => {
+                  const existingFiles: Array<{ path: string; name: string }> = [];
+                  const walk = (nodes: typeof tree) => {
+                    for (const node of nodes) {
+                      if (existingFiles.length >= 60) return;
+                      if (node.kind === "file") existingFiles.push({ path: node.path, name: node.name });
+                      else if (node.children) walk(node.children);
+                    }
+                  };
+                  walk(tree);
+                  const pathSet = new Set(existingFiles.map((f) => f.path));
+                  const curated = PREFERRED_QUICK_OPEN.filter((item) => pathSet.has(item.path)).map((item) => ({
+                    path: item.path,
+                    label: item.path.split("/").slice(-2).join("/"),
+                    desc: item.desc,
+                  }));
+                  const extras = existingFiles
+                    .filter((f) => !curated.some((c) => c.path === f.path))
+                    .slice(0, Math.max(0, 4 - curated.length))
+                    .map((f) => ({
+                      path: f.path,
+                      label: f.path.split("/").slice(-2).join("/"),
+                      desc: "Workspace file",
+                    }));
+                  const cards = [...curated, ...extras].slice(0, 4);
+                  if (cards.length === 0) {
+                    return (
+                      <div className="col-span-full rounded-lg border border-line bg-panel px-4 py-3 text-xs text-mist">
+                        This workspace folder has no openable source files yet. Create a file in Explorer or use Build mode to generate a project.
+                      </div>
+                    );
+                  }
+                  return cards.map((item) => (
+                    <button
+                      key={item.path}
+                      type="button"
+                      onClick={() => void openFile(item.path)}
+                      className="tvx-interactive rounded-lg border border-line bg-panel px-3 py-2.5 text-left hover:border-accent/50 hover:bg-raised"
+                    >
+                      <div className="font-mono text-xs font-medium text-ink">{item.label}</div>
+                      <div className="mt-0.5 text-xs text-mist">{item.desc}</div>
+                    </button>
+                  ));
+                })()}
               </div>
             </div>
           </div>

@@ -6,7 +6,7 @@ import {
   FileConflictError,
   ProtectedPathError,
 } from "@/modules/file-system/workspace-writer.server";
-import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
 import type { RoutingMode } from "@/modules/model-gateway/types";
 import { runSelfCorrectionRepairLoop } from "@/modules/orchestrator/repair-loop.server";
 import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
@@ -18,6 +18,7 @@ import {
   CommandApprovalRequiredError,
   CommandBlockedError,
 } from "@/modules/terminal/runner.server";
+import { getUserSettings } from "@/modules/settings/user-settings.server";
 import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 export const Route = createFileRoute("/api/orchestrator/repair")({
@@ -47,11 +48,8 @@ export const Route = createFileRoute("/api/orchestrator/repair")({
         const sql = await getSql();
         try {
           const project = await ensureOrchestrationProject(user, body?.projectId, sql);
-          const keys = {
-            openrouterKey: extractOpenRouterByokKey(request),
-            groqKey: process.env.GROQ_API_KEY,
-            geminiKey: process.env.GEMINI_API_KEY,
-          };
+          const userSettings = await getUserSettings(user, sql).catch(() => null);
+          const keys = await loadMergedGatewayKeys(sql, user.id, request, userSettings);
           const baseRoot = resolveActiveWorkspaceRoot();
           let projectWorkspaceRoot = baseRoot;
           if (project.workspacePath && project.workspacePath !== ".") {

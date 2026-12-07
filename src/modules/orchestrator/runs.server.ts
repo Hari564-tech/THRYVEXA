@@ -370,8 +370,8 @@ export async function appendExecutionEvent(
 export async function recordAgentModelUsage(
   usage: {
     userId: string;
-    projectId: string;
-    runId: string;
+    projectId: string | null;
+    runId?: string | null;
     provider: string;
     modelId: string;
     promptTokens: number;
@@ -388,8 +388,8 @@ export async function recordAgentModelUsage(
      values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       usage.userId,
-      usage.projectId,
-      usage.runId,
+      usage.projectId || null,
+      usage.runId || null,
       usage.provider,
       usage.modelId,
       Math.max(0, Math.round(usage.promptTokens)),

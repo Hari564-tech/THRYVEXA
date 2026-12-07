@@ -19,6 +19,12 @@ import {
   validateMcpHttpsUrl,
 } from "../integrations/mcp-client.server.ts";
 import {
+  decryptVaultJson,
+  encryptVaultJson,
+  signOAuthState,
+  verifyOAuthState,
+} from "../security/vault.server.ts";
+import {
   GitApprovalRequiredError,
   GitPolicyError,
   createLocalGitCommit,
@@ -109,6 +115,10 @@ test("MCP client validates HTTPS/SSRF, lists real JSON-RPC tools, and enforces a
   await assert.rejects(() => validateMcpHttpsUrl("http://mcp.example.com/rpc"), McpSecurityError);
   await assert.rejects(() => validateMcpHttpsUrl("https://localhost/mcp"), McpSecurityError);
   await assert.rejects(() => validateMcpHttpsUrl("https://169.254.169.254/latest"), McpSecurityError);
+  await assert.rejects(() => validateMcpHttpsUrl("https://user:secret@8.8.8.8/mcp"), McpSecurityError);
+  await assert.rejects(() => validateMcpHttpsUrl("https://service.local/mcp"), McpSecurityError);
+  await assert.rejects(() => validateMcpHttpsUrl("https://metadata.internal/mcp"), McpSecurityError);
+  await assert.rejects(() => validateMcpHttpsUrl("https://nonexistent.invalid.tld.example/mcp"), McpSecurityError);
 
   const fakeMcpFetch: typeof fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string; params?: { name?: string } };
@@ -178,5 +188,21 @@ test("Git status & policy guard read live repo branch and block protected commit
   await assert.rejects(
     () => pushBranchWithApproval({ workspaceRoot: process.cwd(), approved: false }),
     GitApprovalRequiredError,
+  );
+
+  // Vault AES-256-GCM encryption/decryption & HMAC OAuth state verification
+  const cipher = encryptVaultJson({ apiKey: "sk-test-secret", refreshToken: "rt_123" });
+  assert.ok(!cipher.includes("sk-test-secret"));
+  assert.deepEqual(decryptVaultJson(cipher), { apiKey: "sk-test-secret", refreshToken: "rt_123" });
+  const signed = signOAuthState({ userId: "u_1", exp: Date.now() + 60_000 });
+  assert.equal(verifyOAuthState<{ userId: string }>(signed)?.userId, "u_1");
+  assert.equal(verifyOAuthState(`${signed}tamper`), null);
+
+  // MCP localhost opt-in works strictly for loopback while still blocking metadata/LAN
+  const localUrl = await validateMcpHttpsUrl("http://127.0.0.1:4123/mcp", { allowLocalhost: true });
+  assert.equal(localUrl, "http://127.0.0.1:4123/mcp");
+  await assert.rejects(
+    () => validateMcpHttpsUrl("http://169.254.169.254/latest", { allowLocalhost: true }),
+    McpSecurityError,
   );
 });

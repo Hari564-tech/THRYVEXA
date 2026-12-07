@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ModelProvidersVaultPanel } from "@/components/settings/ModelProvidersVaultPanel";
 import { useIdeStore } from "@/lib/ide-store";
 import { MODELS } from "@/lib/models";
 import { usePreferencesStore } from "@/lib/preferences-store";
@@ -285,56 +286,7 @@ export function AppearanceSection() {
 }
 
 export function ProvidersSection() {
-  const ideStatus = useIdeStore((s) => s.ideStatus);
-  const loadStatus = useIdeStore((s) => s.loadStatus);
-  const providers = ideStatus?.llm?.providers ?? [];
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <SectionIntro
-          title="Model Providers"
-          body="Inspect live provider gateway status configured on the server or unlocked via session BYOK."
-        />
-        <Button variant="subtle" size="sm" onClick={() => void loadStatus()}>
-          <RefreshCw className="mr-1.5 size-3.5" />
-          Refresh
-        </Button>
-      </div>
-
-      <div className="grid gap-2.5 sm:grid-cols-2">
-        {providers.length === 0 ? (
-          <Card className="col-span-full text-xs text-mist">
-            Loading provider status from /api/ide-status…
-          </Card>
-        ) : (
-          providers.map((p) => (
-            <Card key={p.id} className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-xs font-semibold text-ink">
-                  <span>{p.label}</span>
-                  {p.active ? (
-                    <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent">
-                      Active
-                    </span>
-                  ) : null}
-                </div>
-                <p className="mt-1 text-[11px] text-dim">{p.note}</p>
-              </div>
-              <span
-                className={cn(
-                  "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                  p.configured ? "bg-ok/15 text-ok" : "bg-raised text-mist",
-                )}
-              >
-                {p.configured ? "Ready" : "Not configured"}
-              </span>
-            </Card>
-          ))
-        )}
-      </div>
-    </div>
-  );
+  return <ModelProvidersVaultPanel />;
 }
 
 export function ModelConfigSection() {
@@ -1000,7 +952,7 @@ export function AdvancedSettingsSection() {
         <Card>
           <div className="text-[11px] text-dim">Last Response Latency</div>
           <div className="mt-1 font-mono text-sm font-semibold text-ink">
-            {lastLatency.toFixed(2)}s
+            {lastLatency !== null ? `${lastLatency.toFixed(2)}s` : "Usage unavailable"}
           </div>
         </Card>
       </div>

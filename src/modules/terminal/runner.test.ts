@@ -95,6 +95,14 @@ test("restricted runner enforces security tiers, eliminates shell injection, scr
   assert.equal(diags[0].file, "src/modules/orchestrator/runs.server.ts");
   assert.equal(diags[0].line, 14);
   assert.equal(diags[0].source, "TS2724");
+
+  const echoRes = await runRestrictedCommand({ workspaceRoot: root, command: "echo hello thryvexa", approved: false });
+  assert.equal(echoRes.ok, true);
+  assert.equal(echoRes.stdout.trim(), "hello thryvexa");
+
+  const catRes = await runRestrictedCommand({ workspaceRoot: root, command: "cat package.json", approved: false });
+  assert.equal(catRes.ok, true);
+  assert.ok(catRes.stdout.includes("thryvexa-desktop"));
 });
 
 test("restricted runner resolves npm test cleanly without shell or npm_execpath", async () => {

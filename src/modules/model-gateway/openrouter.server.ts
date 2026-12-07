@@ -134,8 +134,8 @@ export function mergeModelCatalogs(
 
 export function buildOpenRouterHeaders(apiKey?: string): Record<string, string> {
   const headers: Record<string, string> = {
-    "HTTP-Referer": "https://nexus-ide.local",
-    "X-Title": "NEXUS IDE",
+    "HTTP-Referer": "https://thryvexa.local",
+    "X-Title": "THRYVEXA",
   };
   if (apiKey?.trim()) {
     headers.Authorization = `Bearer ${apiKey.trim()}`;
@@ -177,11 +177,18 @@ export async function listOpenRouterModels(options?: {
       .map(normalizeOpenRouterModel)
       .filter((item): item is ModelDescriptor => Boolean(item));
 
-    // Prioritize curated + popular models + free tier models cleanly within display cap
+    // Balance curated flagship/coding models and free-tier models within display cap
+    const curatedSet = new Set(DEFAULT_MODEL_CATALOG.map((m) => m.id));
     const prioritized = normalized
       .sort((a, b) => {
+        const aCurated = curatedSet.has(a.id) ? 1 : 0;
+        const bCurated = curatedSet.has(b.id) ? 1 : 0;
+        if (aCurated !== bCurated) return bCurated - aCurated;
+        if (a.capabilities.toolCalling !== b.capabilities.toolCalling) {
+          return b.capabilities.toolCalling ? 1 : -1;
+        }
         if (a.pricing.isFreeTier !== b.pricing.isFreeTier) return a.pricing.isFreeTier ? -1 : 1;
-        return (b.capabilities.toolCalling ? 1 : 0) - (a.capabilities.toolCalling ? 1 : 0);
+        return b.capabilities.contextWindow - a.capabilities.contextWindow;
       })
       .slice(0, limit);
 

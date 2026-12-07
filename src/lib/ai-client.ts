@@ -9,6 +9,28 @@ export type ChatAttachmentPayload = {
   content?: string;
 };
 
+export class ChatRequestError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(message: string, status = 500, code?: string) {
+    super(message);
+    this.name = "ChatRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface ChatStreamResult {
+  text: string;
+  tokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  usageSource: "provider" | "estimated";
+  provider?: string;
+  model?: string;
+  aborted: boolean;
+}
+
 export async function streamChat(opts: {
   messages: ChatTurn[];
   mode: Mode;
@@ -31,7 +53,7 @@ export async function streamChat(opts: {
   onReasoning?: (chunk: string) => void;
   onStatus?: (phase: string) => void;
   signal?: AbortSignal;
-}): Promise<{ text: string; tokens: number; aborted: boolean }> {
+}): Promise<ChatStreamResult> {
   const byok = getOpenRouterByokKey();
   const routingMode = useIdeStore.getState().routingMode;
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -57,28 +79,50 @@ export async function streamChat(opts: {
   });
 
   if (!res.ok) {
-    let detail = `TYC AI is unavailable (${res.status}).`;
+    let detail = `THRYVEXA AI is unavailable (${res.status}).`;
+    let code: string | undefined;
     try {
-      const body = (await res.json()) as { error?: string };
+      const body = (await res.json()) as { error?: string; code?: string };
       if (body.error) detail = body.error;
+      if (body.code) code = body.code;
     } catch {
       /* ignore */
     }
-    throw new Error(detail);
+    throw new ChatRequestError(detail, res.status, code);
   }
 
   const ctype = res.headers.get("content-type") ?? "";
   if (ctype.includes("application/json")) {
-    const body = (await res.json()) as { text?: string; reasoning?: string; tokens?: number };
+    const body = (await res.json()) as {
+      text?: string;
+      reasoning?: string;
+      tokens?: number;
+      promptTokens?: number;
+      completionTokens?: number;
+      usageSource?: "provider" | "estimated";
+      provider?: string;
+      model?: string;
+    };
     if (body.reasoning) opts.onReasoning?.(body.reasoning);
     const text = body.text ?? "";
     if (text) opts.onDelta(text);
-    return { text, tokens: body.tokens ?? Math.ceil(text.length / 4), aborted: false };
+    const est = Math.ceil(text.length / 4);
+    const total = body.tokens ?? est;
+    return {
+      text,
+      tokens: total,
+      promptTokens: body.promptTokens ?? 0,
+      completionTokens: body.completionTokens ?? total,
+      usageSource: body.usageSource ?? "estimated",
+      provider: body.provider,
+      model: body.model,
+      aborted: false,
+    };
   }
 
-  if (!res.body) throw new Error("Empty response from TYC AI.");
+  if (!res.body) throw new ChatRequestError("Empty response stream from THRYVEXA AI.", 502);
 
-  opts.onStatus?.("Thinking");
+  opts.onStatus?.("Connecting");
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
@@ -87,6 +131,14 @@ export async function streamChat(opts: {
   let thinkBuf = "";
   let inThink = false;
   let aborted = false;
+  let usageMeta: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    source: "provider" | "estimated";
+    provider?: string;
+    model?: string;
+  } | null = null;
 
   const pushContent = (chunk: string) => {
     if (!chunk) return;
@@ -137,6 +189,13 @@ export async function streamChat(opts: {
           const json = JSON.parse(data) as {
             type?: string;
             text?: string;
+            code?: string;
+            promptTokens?: number;
+            completionTokens?: number;
+            totalTokens?: number;
+            source?: "provider" | "estimated";
+            provider?: string;
+            model?: string;
             choices?: {
               delta?: {
                 content?: string;
@@ -157,8 +216,19 @@ export async function streamChat(opts: {
             pushContent(json.text);
             continue;
           }
+          if (json.type === "usage") {
+            usageMeta = {
+              promptTokens: json.promptTokens ?? 0,
+              completionTokens: json.completionTokens ?? 0,
+              totalTokens: json.totalTokens ?? (json.promptTokens ?? 0) + (json.completionTokens ?? 0),
+              source: json.source ?? "estimated",
+              provider: json.provider,
+              model: json.model,
+            };
+            continue;
+          }
           if (json.type === "error" && json.text) {
-            throw new Error(json.text);
+            throw new ChatRequestError(json.text, 502, json.code);
           }
           const delta = json.choices?.[0]?.delta;
           const reason = delta?.reasoning ?? delta?.reasoning_content;
@@ -177,5 +247,15 @@ export async function streamChat(opts: {
     }
   }
 
-  return { text, tokens: Math.ceil((text.length + thinkBuf.length) / 4), aborted };
+  const estimatedOut = Math.ceil((text.length + thinkBuf.length) / 4);
+  return {
+    text,
+    tokens: usageMeta?.totalTokens ?? estimatedOut,
+    promptTokens: usageMeta?.promptTokens ?? 0,
+    completionTokens: usageMeta?.completionTokens ?? estimatedOut,
+    usageSource: usageMeta?.source ?? "estimated",
+    provider: usageMeta?.provider,
+    model: usageMeta?.model,
+    aborted,
+  };
 }

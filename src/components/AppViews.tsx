@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { BookOpen, Database, FolderLock, MessagesSquare, Plus, RefreshCw, Trash2, Users } from "lucide-react";
+import { toast } from "sonner";
 import type { IndexedProjectFile, ProjectMemoryRecord } from "@/modules/project-context/context.server";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { findBot, isBotId, type BotId } from "@/lib/bots";
 import type { LaneId } from "@/lib/crew";
 import { useCrew } from "@/lib/crew-store";
 import { useIdeStore } from "@/lib/ide-store";
-import { useLibrary } from "@/lib/library-store";
+import { SEED_KNOWLEDGE, useLibrary } from "@/lib/library-store";
 import { useTYC } from "@/lib/store";
 import { sendPrompt } from "@/lib/send-prompt";
 import { siteTitleFrom } from "@/lib/parse-site";
@@ -246,7 +247,27 @@ export function KnowledgeHub() {
         </button>
       </form>
       {notes.length === 0 ? (
-        <p className="text-sm text-mist">No notes yet.</p>
+        <div className="space-y-3 rounded-xl border border-dashed border-line bg-void p-4">
+          <p className="text-sm text-mist">
+            No workspace notes yet. Add project doctrine above or load labeled example notes for testing.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              for (const sample of [...SEED_KNOWLEDGE].reverse()) {
+                addNote({
+                  title: `[Example] ${sample.title}`,
+                  body: sample.body,
+                });
+              }
+              toast.success("Loaded labeled example notes");
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs text-mist transition hover:bg-raised hover:text-ink"
+          >
+            <BookOpen className="size-3.5" />
+            Load Sample Notes (Example)
+          </button>
+        </div>
       ) : (
         <div className="divide-y divide-line rounded-xl border border-line">
           {notes.map((note) => {

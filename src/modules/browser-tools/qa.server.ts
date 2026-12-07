@@ -1,5 +1,7 @@
 import dns from "node:dns/promises";
+import { existsSync, readdirSync } from "node:fs";
 import net from "node:net";
+import { join } from "node:path";
 import { redactSecrets } from "../security/redact.ts";
 
 export class BrowserQaSecurityError extends Error {
@@ -13,6 +15,14 @@ export class BrowserQaInputError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "BrowserQaInputError";
+  }
+}
+
+export class BrowserQaEnvironmentError extends Error {
+  readonly code = "BROWSER_MISSING";
+  constructor(message: string) {
+    super(message);
+    this.name = "BrowserQaEnvironmentError";
   }
 }
 
@@ -282,6 +292,146 @@ async function captureViewportAudit(
   };
 }
 
+function findPackagedPlaywrightBrowser(): string | null {
+  const roots: string[] = [];
+  if (process.resourcesPath) {
+    roots.push(join(process.resourcesPath, "playwright-browsers"));
+  }
+  if (process.env.PLAYWRIGHT_BROWSERS_PATH?.trim() && process.env.PLAYWRIGHT_BROWSERS_PATH !== "0") {
+    roots.push(process.env.PLAYWRIGHT_BROWSERS_PATH.trim());
+  }
+
+  for (const root of roots) {
+    if (!existsSync(root)) continue;
+    try {
+      for (const entry of readdirSync(root, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const base = join(root, entry.name);
+        const candidates =
+          process.platform === "win32"
+            ? [
+                join(base, "chrome-win64", "chrome.exe"),
+                join(base, "chrome-win", "chrome.exe"),
+                join(base, "chrome-headless-shell-win64", "chrome-headless-shell.exe"),
+              ]
+            : process.platform === "darwin"
+              ? [
+                  join(base, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
+                  join(base, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"),
+                ]
+              : [
+                  join(base, "chrome-linux", "chrome"),
+                  join(base, "chrome-linux64", "chrome"),
+                  join(base, "chrome-headless-shell-linux64", "chrome-headless-shell"),
+                ];
+        for (const c of candidates) {
+          if (existsSync(c)) return c;
+        }
+      }
+    } catch {
+      /* ignore inaccessible browser folder */
+    }
+  }
+  return null;
+}
+
+function findSystemChromiumExecutable(): string | null {
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const pf86 = process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)";
+    const pf = process.env.ProgramFiles || "C:\\Program Files";
+    const local = process.env.LOCALAPPDATA || "";
+    candidates.push(
+      join(pf86, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join(pf, "Microsoft", "Edge", "Application", "msedge.exe"),
+      join(pf, "Google", "Chrome", "Application", "chrome.exe"),
+      join(pf86, "Google", "Chrome", "Application", "chrome.exe"),
+      ...(local ? [join(local, "Google", "Chrome", "Application", "chrome.exe"), join(local, "Microsoft", "Edge", "Application", "msedge.exe")] : []),
+      join(pf, "BraveSoftware", "Brave-Browser", "Application", "brave.exe"),
+    );
+  } else if (process.platform === "darwin") {
+    candidates.push(
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+      "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    );
+  } else {
+    candidates.push(
+      "/usr/bin/google-chrome",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+      "/snap/bin/chromium",
+      "/usr/bin/microsoft-edge",
+    );
+  }
+
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return null;
+}
+
+async function loadPlaywrightChromium() {
+  try {
+    const pw = await import("playwright");
+    return pw.chromium;
+  } catch {
+    try {
+      const pwCore = await import("playwright-core");
+      return pwCore.chromium;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export async function resolveChromiumExecutable(): Promise<{
+  executablePath: string | null;
+  source: "env" | "packaged" | "playwright" | "system" | "missing";
+}> {
+  for (const envVar of [
+    process.env.THRYVEXA_BROWSER_PATH,
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+    process.env.CHROME_PATH,
+  ]) {
+    const clean = envVar?.trim();
+    if (clean && existsSync(clean)) {
+      return { executablePath: clean, source: "env" };
+    }
+  }
+
+  const packaged = findPackagedPlaywrightBrowser();
+  if (packaged) {
+    return { executablePath: packaged, source: "packaged" };
+  }
+
+  try {
+    const chromium = await loadPlaywrightChromium();
+    const pwPath = chromium?.executablePath();
+    if (pwPath && existsSync(pwPath)) {
+      return { executablePath: pwPath, source: "playwright" };
+    }
+  } catch {
+    /* ignore missing playwright cache */
+  }
+
+  const sysPath = findSystemChromiumExecutable();
+  if (sysPath) {
+    return { executablePath: sysPath, source: "system" };
+  }
+
+  return { executablePath: null, source: "missing" };
+}
+
+export async function getBrowserQaCapabilities() {
+  const resolved = await resolveChromiumExecutable();
+  return {
+    available: Boolean(resolved.executablePath),
+    source: resolved.source,
+    executablePath: resolved.executablePath,
+  };
+}
+
 export async function runBrowserQa(options: RunBrowserQaOptions): Promise<BrowserQaReport> {
   const startedAt = Date.now();
   const target = await validateBrowserQaTarget(options);
@@ -289,11 +439,35 @@ export async function runBrowserQa(options: RunBrowserQaOptions): Promise<Browse
   const captureScreenshots = options.captureScreenshots !== false;
   const checkViewports = options.checkViewports !== false;
 
-  const { chromium } = await import("playwright");
-  const browser = await chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
-  });
+  const chromium = await loadPlaywrightChromium();
+  if (!chromium) {
+    throw new BrowserQaEnvironmentError(
+      "Playwright runtime library is unavailable in this desktop build. Reinstall THRYVEXA or check playwright-core packaging.",
+    );
+  }
+  const resolvedBrowser = await resolveChromiumExecutable();
+  if (!resolvedBrowser.executablePath) {
+    throw new BrowserQaEnvironmentError(
+      "Playwright Chromium browser binary was not found (and no system Chrome/Edge was detected). Install Chromium with `npx playwright install chromium` or install Microsoft Edge / Google Chrome.",
+    );
+  }
+
+  let browser: import("playwright").Browser;
+  try {
+    browser = await chromium.launch({
+      executablePath: resolvedBrowser.executablePath,
+      headless: true,
+      args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Failed to launch browser executable.";
+    if (/executable doesn't exist|spawn|enoent/i.test(msg)) {
+      throw new BrowserQaEnvironmentError(
+        `Unable to launch Chromium at ${resolvedBrowser.executablePath}. Run \`npx playwright install chromium\` or set THRYVEXA_BROWSER_PATH.`,
+      );
+    }
+    throw err;
+  }
 
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];

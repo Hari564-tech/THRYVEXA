@@ -2,7 +2,8 @@ import { mkdirSync } from "node:fs";
 import { createFileRoute } from "@tanstack/react-router";
 import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { env } from "@/lib/env.server";
-import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { getSql } from "@/lib/db";
+import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
 import { RoutingModeSchema } from "@/modules/model-gateway/types";
 import { startAutonomousOrchestration } from "@/modules/orchestrator/engine.server";
 import { ensureOrchestrationProject, listRunsForUser } from "@/modules/orchestrator/runs.server";
@@ -94,14 +95,31 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
 
         const parsedMode = RoutingModeSchema.safeParse(body?.routingMode ?? "smart");
         const routingMode = parsedMode.success ? parsedMode.data : "smart";
-        const userSettings = await getUserSettings(user).catch(() => null);
+        const sql = await getSql();
+        const userSettings = await getUserSettings(user, sql).catch(() => null);
         const roleModels = userSettings?.preferences?.roleModels;
-        const keys = {
-          openrouterKey: extractOpenRouterByokKey(request) ?? env("OPENROUTER_API_KEY"),
-          groqKey: env("GROQ_API_KEY"),
-          geminiKey: env("GEMINI_API_KEY"),
-          ollamaBaseUrl: userSettings?.preferences?.ollamaBaseUrl || env("OLLAMA_BASE_URL"),
-        };
+        const keys = await loadMergedGatewayKeys(sql, user.id, request, userSettings);
+        const hasCloudKey = Boolean(
+          keys.openrouterKey ||
+            keys.openaiKey ||
+            keys.anthropicKey ||
+            keys.groqKey ||
+            keys.geminiKey ||
+            keys.deepseekKey ||
+            keys.mistralKey ||
+            keys.xaiKey ||
+            keys.togetherKey ||
+            keys.fireworksKey ||
+            keys.perplexityKey ||
+            keys.cohereKey ||
+            keys.customBaseUrl,
+        );
+        const defaultOllama = userSettings?.preferences?.ollamaDefaultModel?.trim();
+        const preferredModelId =
+          body?.preferredModelId || (!hasCloudKey && defaultOllama ? `ollama/${defaultOllama}` : undefined);
+        const maxConcurrency = userSettings?.preferences?.maxConcurrentAgents;
+        const taskTimeoutMs = userSettings?.preferences?.agentTimeoutMs;
+        void env;
         const baseRoot = resolveActiveWorkspaceRoot();
         let projectWorkspaceRoot = baseRoot;
         if (project.workspacePath && project.workspacePath !== ".") {
@@ -123,11 +141,13 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
             projectId: project.id,
             instruction,
             routingMode,
-            preferredModelId: body?.preferredModelId,
+            preferredModelId,
             roleModels,
             workspaceRoot: projectWorkspaceRoot,
             activeFilePath: body?.activeFilePath,
             keys,
+            maxConcurrency,
+            taskTimeoutMs,
             autoExecute: body?.autoExecute !== false,
           });
           return Response.json({ ok: true, snapshot }, { status: 201 });
@@ -151,11 +171,13 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
                 projectId: project.id,
                 instruction,
                 routingMode,
-                preferredModelId: body?.preferredModelId,
+                preferredModelId,
                 roleModels,
                 workspaceRoot: projectWorkspaceRoot,
                 activeFilePath: body?.activeFilePath,
                 keys,
+                maxConcurrency,
+                taskTimeoutMs,
                 signal: request.signal,
                 autoExecute: body?.autoExecute !== false,
                 onEvent: (ev) => emitLine(ev),

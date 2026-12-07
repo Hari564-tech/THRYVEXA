@@ -25,6 +25,7 @@ const STATUS: Record<ArtifactStatus | "empty", string> = {
 export function GroupRoom() {
   const projects = useCrew((s) => s.projects);
   const activeId = useCrew((s) => s.activeId);
+  const previewOpen = useTYC((s) => s.previewOpen);
   const project = projects.find((p) => p.id === activeId) ?? projects[0];
   const [pane, setPane] = useState<Pane>("chat");
 
@@ -58,16 +59,22 @@ export function GroupRoom() {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <GroupHeader project={project} pane={pane} setPane={setPane} />
-      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+      <GroupHeader project={project} pane={pane} setPane={setPane} previewOpen={previewOpen} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col xl:flex-row">
         <ProjectRail
           projects={projects}
           activeId={project.id}
-          className={pane === "projects" ? "flex" : "hidden xl:flex"}
+          className={pane === "projects" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
           onOpen={() => setPane("chat")}
         />
-        <GroupChat project={project} className={pane === "chat" ? "flex" : "hidden xl:flex"} />
-        <SharedProject project={project} className={pane === "shared" ? "flex" : "hidden xl:flex"} />
+        <GroupChat
+          project={project}
+          className={pane === "chat" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
+        />
+        <SharedProject
+          project={project}
+          className={pane === "shared" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
+        />
       </div>
     </section>
   );
@@ -77,10 +84,12 @@ function GroupHeader({
   project,
   pane,
   setPane,
+  previewOpen,
 }: {
   project: CrewProject;
   pane: Pane;
   setPane: (pane: Pane) => void;
+  previewOpen: boolean;
 }) {
   const running = useCrew((s) => s.running);
   const phase = useCrew((s) => s.phase);
@@ -146,7 +155,7 @@ function GroupHeader({
           )}
         </div>
       </div>
-      <div className="flex gap-1 border-t border-line p-1 xl:hidden">
+      <div className={cn("flex gap-1 border-t border-line p-1", previewOpen ? "2xl:hidden" : "xl:hidden")}>
         {(
           [
             ["chat", "Chat"],
@@ -177,7 +186,7 @@ function GroupChat({ project, className }: { project: CrewProject; className?: s
   }, [project.id, project.turns.length, arm]);
 
   return (
-    <div className={cn("relative min-h-0 min-w-0 flex-1 flex-col", className)}>
+    <div className={cn("relative min-h-0 min-w-0 flex-1 flex-col xl:min-w-[340px]", className)}>
       <ActionSection projectId={project.id} />
       <div ref={scrollerRef} className="chat-scroller custom-scroll min-h-0 flex-1 overflow-y-auto px-4">
         <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 py-6">
@@ -361,7 +370,7 @@ function SharedProject({ project, className }: { project: CrewProject; className
   return (
     <aside
       className={cn(
-        "custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line xl:w-80 xl:border-l",
+        "custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line xl:w-72 xl:border-l 2xl:w-80",
         className,
       )}
     >
@@ -568,7 +577,7 @@ function ProjectRail({
   return (
     <aside
       className={cn(
-        "custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line bg-panel xl:w-60 xl:border-r",
+        "custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line bg-panel xl:w-52 xl:border-r 2xl:w-60",
         className,
       )}
     >
@@ -661,7 +670,7 @@ function CreateGroup({ onCreate, compact }: { onCreate: () => void; compact?: bo
       <div className="flex flex-wrap items-center gap-1.5 pb-1">
         <span className="text-[11px] font-medium text-dim mr-1 flex items-center gap-1">
           <Sparkles className="size-3 text-accent" />
-          Starter ideas:
+          Sample templates:
         </span>
         {TEMPLATES.map((t) => (
           <button

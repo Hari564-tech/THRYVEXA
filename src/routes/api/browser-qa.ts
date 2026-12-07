@@ -5,8 +5,10 @@ import { ensureProjectUserProfile } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
 import {
+  BrowserQaEnvironmentError,
   BrowserQaInputError,
   BrowserQaSecurityError,
+  getBrowserQaCapabilities,
   runBrowserQa,
 } from "@/modules/browser-tools/qa.server";
 import { recordRunnerAudit } from "@/modules/terminal/runner.server";
@@ -14,6 +16,19 @@ import { recordRunnerAudit } from "@/modules/terminal/runner.server";
 export const Route = createFileRoute("/api/browser-qa")({
   server: {
     handlers: {
+      GET: async ({ request }) => {
+        try {
+          await requireApiUser(request);
+        } catch (err) {
+          if (err instanceof UnauthorizedError) {
+            return Response.json({ ok: false, error: "Authentication required." }, { status: 401 });
+          }
+          return Response.json({ ok: false, error: "Authentication error." }, { status: 500 });
+        }
+        const caps = await getBrowserQaCapabilities();
+        return Response.json({ ok: true, ...caps });
+      },
+
       POST: async ({ request }) => {
         let user;
         try {
@@ -55,6 +70,9 @@ export const Route = createFileRoute("/api/browser-qa")({
           }
           if (err instanceof BrowserQaInputError) {
             return Response.json({ ok: false, error: err.message }, { status: 400 });
+          }
+          if (err instanceof BrowserQaEnvironmentError) {
+            return Response.json({ ok: false, code: err.code, error: err.message }, { status: 503 });
           }
           return Response.json(
             { ok: false, error: redactSecrets(err instanceof Error ? err.message : "Browser QA execution failed.") },

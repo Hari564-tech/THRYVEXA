@@ -3,18 +3,33 @@ import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createFileRoute } from "@tanstack/react-router";
-import { dbSource } from "@/lib/db";
+import { dbSource, getSql } from "@/lib/db";
 import { llmStatus } from "@/lib/llm.server";
-import { usageTokens } from "@/lib/workspace.server";
 import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { OllamaProvider } from "@/modules/model-gateway/ollama.server";
+import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
 import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
+import { getUserSettings } from "@/modules/settings/user-settings.server";
 import {
   getActiveWorkspaceDisplayName,
   resolveActiveWorkspaceRoot,
 } from "@/modules/workspace/workspace-root.server";
 
 const execFileAsync = promisify(execFile);
+
+async function userUsageTokens(userId: string): Promise<number> {
+  try {
+    const sql = await getSql();
+    const rows = await sql.query<{ total: number | string }>(
+      "select coalesce(sum(prompt_tokens + completion_tokens), 0) as total from ide_model_usage where user_id = $1",
+      [userId],
+    );
+    return Number(rows[0]?.total) || 0;
+  } catch {
+    return 0;
+  }
+}
 
 async function safeGit(args: string[], cwd = resolveActiveWorkspaceRoot()): Promise<string | null> {
   try {
@@ -74,12 +89,29 @@ export const Route = createFileRoute("/api/ide-status")({
           });
         }
 
+        const sql = await getSql();
+        const userSettings = await getUserSettings(user, sql).catch(() => null);
+        const gatewayKeys = await loadMergedGatewayKeys(sql, user.id, request, userSettings).catch(() => ({}));
+        const ollamaBaseUrl = userSettings?.preferences?.ollamaBaseUrl?.trim() || "http://127.0.0.1:11434";
+        const ollamaModel = userSettings?.preferences?.ollamaDefaultModel?.trim() || "";
+        const ollamaStatus = await new OllamaProvider({ baseUrl: ollamaBaseUrl, timeoutMs: 1200 })
+          .testConnection()
+          .catch(() => ({ ok: false }));
+
         const [branch, headSha, dirtyRaw, llm, tokens] = await Promise.all([
           safeGit(["rev-parse", "--abbrev-ref", "HEAD"], root),
           safeGit(["rev-parse", "--short", "HEAD"], root),
           safeGit(["status", "--porcelain"], root),
-          Promise.resolve(llmStatus(hasByok)),
-          usageTokens(),
+          Promise.resolve(
+            llmStatus({
+              hasByokOpenRouter: hasByok,
+              ollamaReachable: ollamaStatus.ok,
+              ollamaModel,
+              ollamaBaseUrl,
+              gatewayKeys,
+            }),
+          ),
+          userUsageTokens(user.id),
         ]);
 
         const grokSkills = listDirectoryNames(join(root, ".grok", "skills"));

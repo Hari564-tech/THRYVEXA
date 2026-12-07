@@ -34,7 +34,7 @@ async function switchDesktopWorkspaceFolder(folderPath: string, authenticated: b
     return false;
   }
   useIdeStore.setState({ tabs: [], activeTabPath: null });
-  await useIdeStore.getState().loadTree();
+  await Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
   toast.success(`Opened workspace: ${res.path}`);
   return true;
 }
@@ -57,7 +57,7 @@ export function DesktopOnboardingAndEvents({ authenticated = true }: { authentic
       if (!mounted) return;
       setInfo(fetched);
       if (fetched.activeWorkspacePath && authenticated) {
-        void useIdeStore.getState().loadTree();
+        void Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
       }
       if (!fetched.onboardingCompleted) {
         setOnboardingOpen(true);

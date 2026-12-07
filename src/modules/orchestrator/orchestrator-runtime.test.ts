@@ -242,3 +242,40 @@ test("orchestrator executes real workspace file writes with ide_change_sets roll
   assert.equal(cs.length, 1);
   assert.equal(cs[0]?.agentId, "backend");
 });
+
+test("orchestrator fails cleanly when no AI provider is configured (never creates fake DAG)", async (t) => {
+  const pg = new PGlite();
+  await pg.waitReady;
+  t.after(async () => {
+    await pg.close();
+  });
+
+  const repoRoot = process.cwd();
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+
+  const sql = {
+    query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {
+      const res = await pg.query<T>(text, params);
+      return res.rows;
+    },
+  };
+
+  const user = { id: "user_no_ai", email: "noai@orch.local", name: "NoAI" };
+  const project = await ensureOrchestrationProject(user, null, sql);
+
+  const snap = await startAutonomousOrchestration({
+    user,
+    projectId: project.id,
+    instruction: "Build a todo app",
+    routingMode: "smart",
+    keys: {},
+    workspaceRoot: repoRoot,
+    sqlOverride: sql,
+  });
+
+  assert.equal(snap.run.status, "failed");
+  assert.equal(snap.tasks.length, 0);
+  assert.ok(snap.events.some((e) => e.eventType === "run.failed"));
+});

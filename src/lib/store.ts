@@ -22,12 +22,14 @@ type TYCState = {
   previewTitle: string;
   commandOpen: boolean;
   settingsOpen: boolean;
+  settingsSection: string | null;
   activeBot: BotId;
   isThinking: boolean;
   thinkingPhase: string;
   thinkingStartedAt: number;
   tokensUsed: number;
-  lastLatency: number;
+  lastLatency: number | null;
+  lastUsageSource: "provider" | "estimated" | null;
   setView: (view: AppView) => void;
   setMode: (mode: Mode) => void;
   setModel: (model: string) => void;
@@ -38,6 +40,7 @@ type TYCState = {
   setPreview: (html: string | null, title?: string) => void;
   setCommandOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
+  openSettingsSection: (section: string) => void;
   setBot: (botId: BotId) => void;
   newChat: () => void;
   selectConversation: (id: string) => void;
@@ -47,10 +50,21 @@ type TYCState = {
   addUserMessage: (content: string) => { conversationId: string; assistantId: string };
   appendAssistant: (conversationId: string, assistantId: string, chunk: string) => void;
   appendReasoning: (conversationId: string, assistantId: string, chunk: string) => void;
-  finishAssistant: (conversationId: string, assistantId: string, content?: string) => void;
+  finishAssistant: (
+    conversationId: string,
+    assistantId: string,
+    content?: string,
+    meta?: {
+      error?: string;
+      errorCode?: string;
+      provider?: string;
+      model?: string;
+      usage?: Message["usage"];
+    },
+  ) => void;
   setThinking: (value: boolean) => void;
   setThinkingPhase: (phase: string) => void;
-  recordUsage: (tokens: number, latency: number) => void;
+  recordUsage: (tokens: number, latency: number, source?: "provider" | "estimated") => void;
   reactToMessage: (conversationId: string, messageId: string, reaction: "liked" | "disliked") => void;
   saveSite: (site: Omit<SavedSite, "id" | "createdAt"> & { id?: string }) => SavedSite;
   deleteSite: (id: string) => void;
@@ -88,12 +102,14 @@ export const useTYC = create<TYCState>()(
       previewTitle: "Preview",
       commandOpen: false,
       settingsOpen: false,
+      settingsSection: null,
       activeBot: "core",
       isThinking: false,
       thinkingPhase: "Thinking",
       thinkingStartedAt: 0,
-      tokensUsed: 18420,
-      lastLatency: 0.8,
+      tokensUsed: 0,
+      lastLatency: null,
+      lastUsageSource: null,
       setView: (view) => {
         userTouched = true;
         set({ view, sidebarOpen: false });
@@ -132,7 +148,11 @@ export const useTYC = create<TYCState>()(
       },
       setSettingsOpen: (settingsOpen) => {
         userTouched = true;
-        set({ settingsOpen });
+        set({ settingsOpen, ...(settingsOpen ? {} : { settingsSection: null }) });
+      },
+      openSettingsSection: (section) => {
+        userTouched = true;
+        set({ settingsOpen: true, settingsSection: section });
       },
       setBot: (botId) => {
         userTouched = true;
@@ -279,9 +299,9 @@ export const useTYC = create<TYCState>()(
           ),
         });
       },
-      finishAssistant: (conversationId, assistantId, content) => {
+      finishAssistant: (conversationId, assistantId, content, meta) => {
         const started = get().thinkingStartedAt;
-        const reasoningMs = started ? Date.now() - started : undefined;
+        const reasoningMs = started && !meta?.error ? Date.now() - started : undefined;
         let capturedHtml: string | null = null;
         let capturedTitle = "Preview";
         let lastUser = "";
@@ -290,16 +310,17 @@ export const useTYC = create<TYCState>()(
           conversations: get().conversations.map((c) => {
             if (c.id !== conversationId) return c;
             lastUser = [...c.messages].reverse().find((m) => m.role === "user")?.content ?? "";
+            const fallbackPreview = meta?.error ? meta.error.slice(0, 80) : "";
             return {
               ...c,
               updatedAt: Date.now(),
-              preview: (content ?? c.messages.find((m) => m.id === assistantId)?.content ?? "")
+              preview: (content ?? c.messages.find((m) => m.id === assistantId)?.content ?? fallbackPreview)
                 .replace(/\s+/g, " ")
                 .slice(0, 80),
               messages: c.messages.map((m) => {
                 if (m.id !== assistantId) return m;
                 const text = content ?? m.content;
-                const siteHtml = extractHtml(text) ?? undefined;
+                const siteHtml = !meta?.error ? extractHtml(text) ?? undefined : undefined;
                 if (siteHtml) {
                   capturedHtml = siteHtml;
                   capturedTitle = siteTitleFrom(siteHtml, lastUser || c.title);
@@ -308,8 +329,13 @@ export const useTYC = create<TYCState>()(
                   ...m,
                   streaming: false,
                   content: text,
-                  reasoningMs: m.reasoning ? reasoningMs : m.reasoningMs,
+                  reasoningMs: m.reasoning && !meta?.error ? reasoningMs : m.reasoningMs,
                   siteHtml,
+                  error: meta?.error,
+                  errorCode: meta?.errorCode,
+                  provider: meta?.provider,
+                  model: meta?.model,
+                  usage: meta?.usage,
                 };
               }),
             };
@@ -332,10 +358,11 @@ export const useTYC = create<TYCState>()(
       setThinking: (isThinking) =>
         set({ isThinking, thinkingStartedAt: isThinking ? Date.now() : get().thinkingStartedAt }),
       setThinkingPhase: (thinkingPhase) => set({ thinkingPhase }),
-      recordUsage: (tokens, latency) =>
+      recordUsage: (tokens, latency, source = "estimated") =>
         set({
-          tokensUsed: get().tokensUsed + tokens,
-          lastLatency: latency,
+          tokensUsed: get().tokensUsed + Math.max(0, tokens),
+          lastLatency: Number.isFinite(latency) && latency >= 0 ? latency : get().lastLatency,
+          lastUsageSource: source,
         }),
       reactToMessage: (conversationId, messageId, reaction) => {
         set({

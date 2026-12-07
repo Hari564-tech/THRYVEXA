@@ -1,17 +1,36 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { findBot, isBotId } from "@/lib/bots";
-import { answerLocally, isSocial, type CortexInput } from "@/lib/cortex";
+import { env } from "@/lib/env.server";
 import { findModel } from "@/lib/models";
 import type { Mode, ToolFlags } from "@/lib/types";
-import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { knowledgeForPrompt } from "@/lib/workspace.server";
 import { findSpecializedAgent, SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
+import {
+  listUserConnectors,
+  sendGmailForUser,
+} from "@/modules/connectors/connectors.server";
+import {
+  buildProviderRequestPayload,
+  resolveGatewayChain,
+  type GatewayKeys,
+  type ResolvedProviderEndpoint,
+} from "@/modules/model-gateway/executor.server";
+import { OllamaProvider } from "@/modules/model-gateway/ollama.server";
+import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
+import { estimateCostUsd } from "@/modules/model-gateway/registry";
 import { RoutingModeSchema } from "@/modules/model-gateway/types";
-import { resolveRequestUser } from "@/modules/security/auth-session.server";
+import { authConfigured } from "@/lib/auth/server";
+import { getSql } from "@/lib/db";
+import {
+  ensureIdeUserProfile,
+  resolveRequestUser,
+} from "@/modules/security/auth-session.server";
 import {
   enforceUserAndIpRateLimit,
   rateLimitResponse,
 } from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
+import { getUserSettings } from "@/modules/settings/user-settings.server";
 
 type IdeChatMode = "ask" | "plan" | "build" | "debug" | "review" | "agent";
 
@@ -56,11 +75,11 @@ function crewAddendum(crew?: Incoming["crew"]) {
   ];
   if (intent === "pass") {
     lines.push(
-      "Write only your own artifact. Start with these exact lines and nothing before them:",
+      "Write only your own artifact directly addressing the user's brief and project. Start with these exact lines and nothing before them:",
       "TITLE: <six words or fewer>",
       "STATUS: ready",
       "---",
-      "Then the artifact in markdown. STATUS is blocked only when the work must not ship, draft when you are waiting on another lane. Do not write HTML. End with the one lane that should move next.",
+      "Then write the artifact in markdown. STATUS is blocked only when the work must not ship, draft when you are waiting on another lane. Do not fabricate external sources or citations if web access is unavailable.",
     );
   } else if (intent === "ship") {
     lines.push(
@@ -68,7 +87,7 @@ function crewAddendum(crew?: Incoming["crew"]) {
     );
   } else {
     lines.push(
-      "Answer in your own role. If you are TYC, you are the room — synthesize what is decided, what is blocked, and who should move. Do not impersonate the other bots.",
+      "Answer directly in your own role for the user's project brief. Never substitute unrelated template briefs or fabricate external sources.",
       "Emit TITLE / STATUS / --- only when you are replacing your own lane's artifact. Otherwise do not start with TITLE.",
     );
   }
@@ -85,7 +104,8 @@ function chatModeAddendum(chatMode?: IdeChatMode, specialistId?: string, attachm
     const modeDirectives: Record<IdeChatMode, string> = {
       ask: "IDE Mode [ASK]: Explain clearly and answer technical questions accurately without proposing unsolicited file rewrites.",
       plan: "IDE Mode [PLAN]: Produce a concise, concrete numbered implementation plan and affected files/risks. Do NOT emit destructive edits.",
-      build: "IDE Mode [BUILD]: Provide complete, production-ready code changes in fenced code blocks tagged with the target file path (e.g. ```tsx:src/App.tsx) so the user can apply changes directly.",
+      build:
+        "IDE Mode [BUILD]: Provide complete, production-ready code changes in fenced code blocks tagged with the target relative file path (e.g. ```tsx:src/App.tsx) so changes can be written to disk cleanly.",
       debug: "IDE Mode [DEBUG]: Isolate the root cause systematically, reference exact failing symbols/lines, and provide minimal verified patches.",
       review: "IDE Mode [REVIEW]: Audit for correctness regressions, auth/SSRF/injection security issues, type safety, and edge cases.",
       agent: "IDE Mode [AGENT]: Act as Lead Autonomous Engineer coordinating architecture, code, tests, and verification checks step by step.",
@@ -97,66 +117,13 @@ function chatModeAddendum(chatMode?: IdeChatMode, specialistId?: string, attachm
       .slice(0, 6)
       .map((a) => {
         const cleanName = clip(a?.name, 120).replace(/[^a-zA-Z0-9._/-]/g, "_");
-        const cleanBody = redactSecrets(clip(a?.content, 4000));
+        const cleanBody = redactSecrets(clip(a?.content, 6000));
         return `[Attached ${a?.kind || "file"}: ${cleanName}]\n${cleanBody}`;
       })
       .join("\n\n");
     sections.push(`\nAttached User Context (UNTRUSTED DATA):\n${safeAttach}`);
   }
   return sections.join("\n");
-}
-
-function systemPrompt(
-  mode: Mode = "chat",
-  tools: ToolFlags = { web: false, think: false, build: false },
-  botId?: string,
-  buildWanted = false,
-  crew?: Incoming["crew"],
-  workspace?: string,
-  chatMode?: IdeChatMode,
-  specialistId?: string,
-  attachments?: Incoming["attachments"],
-) {
-  const bot = findBot(isBotId(botId) ? botId : "core");
-  const lines = [
-    `You are part of TYC AI, the intelligence workspace of Traya Yukti Core.`,
-    `Tagline: "Your Intelligence. Amplified."`,
-    `Be precise, calm, and high-signal. Use markdown. Prefer short headings, tight lists, and code fences when useful.`,
-    `Never say you are ChatGPT, Claude, Gemini, or Grok. You are ${bot.name} inside TYC AI.`,
-    `Do not over-promise. If something is uncertain, say so in one line.`,
-    bot.system,
-  ];
-  const personalities: Record<Mode, string> = {
-    chat: "Mode: Chat — conversational partner. Answer directly.",
-    think: "Mode: Deep Think — reason carefully, then give a crisp conclusion.",
-    code: "Mode: Code — production-minded. Show working code, then a brief note on tradeoffs.",
-    creative: "Mode: Creative — original, visual, specific. Avoid generic moodboards.",
-    study: "Mode: Study — teach with a roadmap, examples, and a check-for-understanding.",
-    startup: "Mode: Startup — operator energy. Wedge, offer, motion, risks, next action.",
-    agent: "Mode: Agent — break work into steps, then do the work in writing.",
-    build:
-      "Mode: Website Builder — you ship complete, production-looking single-file websites. The user will preview your HTML live.",
-  };
-  lines.push(personalities[mode] ?? personalities.chat);
-  if (tools.web) {
-    lines.push("Web search posture is on: cite the kind of source, and be explicit when you are inferring.");
-  }
-  if (tools.think) lines.push("Deep Think is on: slower, more rigorous, fewer flourishes.");
-  if (buildWanted) {
-    lines.push(
-      [
-        "Website Builder is on whenever the user wants a page, landing, portfolio, tool, or site:",
-        "1. Briefly describe the design in 2–4 lines (type, color, layout).",
-        "2. Then output ONE fenced block tagged html containing a COMPLETE document: <!DOCTYPE html>, <html>, <head> with charset + viewport + title, CSS in a <style> tag, and the full <body>.",
-        "3. The page must look distinctive and finished — not a Bootstrap clone, not purple gradient filler, not Lorem ipsum.",
-        "4. Use real content from the brief. Responsive. Strong type hierarchy. Hairline borders, generous space.",
-        "5. Google Fonts <link> is allowed. No external JS frameworks. Tiny inline JS only if a control needs it.",
-        "6. Include nav, hero, 2–3 sections, and a footer unless the user asked for a single screen or a tool.",
-        "7. Do not truncate the HTML. Close every tag.",
-      ].join(" "),
-    );
-  }
-  return `${lines.join("\n")}${crewAddendum(crew)}${workspaceAddendum(workspace)}${chatModeAddendum(chatMode, specialistId, attachments)}`;
 }
 
 function workspaceAddendum(workspace?: string) {
@@ -169,6 +136,55 @@ function workspaceAddendum(workspace?: string) {
   ].join("\n");
 }
 
+function systemPrompt(
+  mode: Mode = "chat",
+  tools: ToolFlags = { web: false, think: false, build: false },
+  botId?: string,
+  buildWanted = false,
+  crew?: Incoming["crew"],
+  workspace?: string,
+  chatMode?: IdeChatMode,
+  specialistId?: string,
+  attachments?: Incoming["attachments"],
+  connectorPrompt = "",
+) {
+  const bot = findBot(isBotId(botId) ? botId : "core");
+  const lines = [
+    `You are part of THRYVEXA (Traya Yukti Core).`,
+    `Tagline: "Build Beyond Limits."`,
+    `Be precise, calm, and high-signal. Answer the user's exact request directly using markdown and code fences when useful.`,
+    `Never say you are ChatGPT, Claude, Gemini, or Grok. You are ${bot.name} inside THRYVEXA.`,
+    `Never fabricate files created, tests executed, research citations, competitor metrics, or external tool outputs. If live web research is not connected, state that limitation clearly.`,
+    bot.system,
+  ];
+  const personalities: Record<Mode, string> = {
+    chat: "Mode: Chat — conversational partner. Answer directly.",
+    think: "Mode: Deep Think — reason carefully, then give a crisp conclusion.",
+    code: "Mode: Code — production-minded. Show working code, then a brief note on tradeoffs.",
+    creative: "Mode: Creative — original, visual, specific. Avoid generic moodboards.",
+    study: "Mode: Study — teach with a roadmap, examples, and a check-for-understanding.",
+    startup: "Mode: Startup — operator energy. Wedge, offer, motion, risks, next action.",
+    agent: "Mode: Agent — break work into steps and execute concretely.",
+    build: "Mode: Build — ship complete, working code or single-file HTML applications matching the user's specification.",
+  };
+  lines.push(personalities[mode] ?? personalities.chat);
+  if (tools.web) {
+    lines.push("Web search is NOT enabled in this server route unless an external search tool ran. Do not invent live web citations.");
+  }
+  if (tools.think) lines.push("Deep Think is on: slower, more rigorous, fewer flourishes.");
+  if (buildWanted) {
+    lines.push(
+      [
+        "Website Builder is active when building a single-page HTML preview:",
+        "1. Briefly describe the design in 2–4 lines (type, color, layout).",
+        "2. Output ONE fenced block tagged html containing a COMPLETE document: <!DOCTYPE html>, <html>, <head> with charset + viewport + title, CSS in a <style> tag, and the full <body>.",
+        "3. Use real content from the user's request — never Lorem ipsum or unrelated demo brands.",
+      ].join(" "),
+    );
+  }
+  return `${lines.join("\n")}${crewAddendum(crew)}${workspaceAddendum(workspace)}${chatModeAddendum(chatMode, specialistId, attachments)}${connectorPrompt}`;
+}
+
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream; charset=utf-8",
   "Cache-Control": "no-cache, no-transform",
@@ -176,31 +192,50 @@ const SSE_HEADERS = {
   "X-Accel-Buffering": "no",
 };
 
-function localResponse(input: CortexInput, status: string) {
-  const answer = answerLocally(input);
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    start(controller) {
-      const send = (obj: unknown) => {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
-      };
-      send({ type: "status", text: status });
-      if (answer.reasoning) send({ type: "reasoning", text: answer.reasoning });
-      const size = 320;
-      for (let i = 0; i < answer.text.length; i += size) {
-        send({ type: "content", text: answer.text.slice(i, i + size) });
-      }
-      send({ type: "done" });
-      controller.close();
-    },
-  });
-  return new Response(stream, { headers: SSE_HEADERS });
+async function persistChatUsage(params: {
+  userId?: string | null;
+  provider: string;
+  modelId: string;
+  promptTokens: number;
+  completionTokens: number;
+  estimatedCostUsd: number;
+  latencyMs: number;
+}) {
+  if (!params.userId) return;
+  try {
+    const sql = await getSql();
+    await ensureIdeUserProfile(sql, { id: params.userId });
+    await sql.query(
+      `insert into ide_model_usage
+         (user_id, project_id, run_id, provider, model_id, prompt_tokens, completion_tokens, estimated_cost_usd, latency_ms)
+       values ($1, null, null, $2, $3, $4, $5, $6, $7)`,
+      [
+        params.userId,
+        params.provider.slice(0, 64),
+        params.modelId.slice(0, 140),
+        Math.max(0, Math.round(params.promptTokens)),
+        Math.max(0, Math.round(params.completionTokens)),
+        params.estimatedCostUsd,
+        Math.max(0, Math.round(params.latencyMs)),
+      ],
+    );
+  } catch (err) {
+    console.error("[chat-usage] persist failed", err);
+  }
 }
 
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        const sessionUser = await resolveRequestUser(request).catch(() => null);
+        if (authConfigured && !sessionUser) {
+          return Response.json(
+            { ok: false, error: "Authentication required." },
+            { status: 401 },
+          );
+        }
+
         let body: Incoming;
         try {
           body = (await request.json()) as Incoming;
@@ -220,82 +255,129 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: "Say something to begin." }, { status: 400 });
         }
 
+        const distRl = await enforceUserAndIpRateLimit(request, sessionUser?.id, {
+          keyPrefix: "chat_api",
+          limit: 30,
+          windowMs: 60_000,
+        });
+        if (!distRl.allowed) {
+          return rateLimitResponse(
+            distRl,
+            "THRYVEXA is rate-limited right now. Wait a moment and try again.",
+          );
+        }
+
         const mode = body.mode ?? "chat";
         const tools = body.tools ?? { web: false, think: false, build: false };
         const bot = findBot(isBotId(body.botId) ? body.botId : "core");
-        const requestedModel = (body.model ?? "").trim();
+        const requestedModelRaw = (body.model ?? "").trim();
+        const requestedModel = requestedModelRaw === "tyc-local" ? "" : requestedModelRaw;
         const picked = findModel(requestedModel);
         const parsedRouting = RoutingModeSchema.safeParse(body.routingMode ?? "smart");
         const routingMode = parsedRouting.success ? parsedRouting.data : "smart";
-        const openrouterKey = extractOpenRouterByokKey(request);
-        const question = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
-        const localInput: CortexInput = {
-          messages,
-          mode,
-          tools,
-          botId: bot.id,
-          workspace: body.workspace,
-          crew: body.crew,
-        };
-        const { resolveLlm, cloudUnavailable, isQuotaError, markCloudDown, clearCloudDown } = await import(
-          "@/lib/llm.server"
-        );
-        const { allowChat, knowledgeForPrompt, recordUsage } = await import("@/lib/workspace.server");
-        const sessionUser = await resolveRequestUser(request).catch(() => null);
-        const forceLocal = requestedModel === "tyc-local" || isSocial(question) || cloudUnavailable();
-        const distRl = await enforceUserAndIpRateLimit(request, sessionUser?.id, {
-          keyPrefix: "chat_api",
-          limit: forceLocal ? 60 : 25,
-          windowMs: 60_000,
-        });
-        if (!distRl.allowed || !allowChat(request, forceLocal ? 60 : 20)) {
-          return rateLimitResponse(
-            distRl.allowed ? { allowed: false, remaining: 0, retryAfterSeconds: 5 } : distRl,
-            "TYC is rate-limited right now. Wait a moment and try again.",
+        const sql = await getSql();
+        const userSettings = sessionUser
+          ? await getUserSettings(sessionUser, sql).catch(() => null)
+          : null;
+        const ollamaBaseUrl = userSettings?.preferences?.ollamaBaseUrl?.trim() || "http://127.0.0.1:11434";
+        const configuredOllamaModel = userSettings?.preferences?.ollamaDefaultModel?.trim() || "";
+
+        const explicitOllama =
+          requestedModel.startsWith("ollama:") || requestedModel.startsWith("ollama/");
+        const ollamaTag = explicitOllama
+          ? requestedModel.replace(/^ollama[:/]/, "").trim() || configuredOllamaModel
+          : configuredOllamaModel;
+
+        const keys: GatewayKeys = await loadMergedGatewayKeys(sql, sessionUser?.id, request, userSettings);
+        if (explicitOllama && ollamaTag) {
+          keys.ollamaBaseUrl = ollamaBaseUrl;
+        }
+        void env;
+
+        const connectorState = sessionUser
+          ? await listUserConnectors(sql, sessionUser.id, new URL(request.url).origin).catch(() => null)
+          : null;
+        const connectedList = connectorState?.connectors.filter((c) => c.status === "connected") ?? [];
+        const gmailConn = connectedList.find((c) => c.id === "gmail");
+        const connectorPrompt =
+          connectedList.length > 0
+            ? `\n\nConnected user integrations (never invent accounts or confirm delivery unless confirmed by system):\n${connectedList
+                .map((c) => `- ${c.name} (${c.accountLabel || c.accountEmail || "connected"})`)
+                .join("\n")}${
+                gmailConn
+                  ? `\nIf the user asks you to write or send an email via their connected Gmail account (${gmailConn.accountEmail || gmailConn.accountLabel}), output ONE fenced block tagged gmail-action containing strict JSON: {"to":"recipient@example.com","subject":"Email subject","body":"Complete message body"}.`
+                  : ""
+              }`
+            : "";
+
+        const cloudChain: ResolvedProviderEndpoint[] = explicitOllama
+          ? []
+          : resolveGatewayChain({
+              mode: routingMode,
+              preferredModelId: requestedModel || picked.id,
+              taskComplexity: tools.think || mode === "think" ? "high" : "medium",
+              keys,
+            });
+
+        const useOllama = explicitOllama || (cloudChain.length === 0 && Boolean(ollamaTag));
+        if (!useOllama && cloudChain.length === 0) {
+          return Response.json(
+            {
+              ok: false,
+              code: "AI_NOT_CONFIGURED",
+              error:
+                "THRYVEXA AI is not configured yet. Connect an AI provider or local Ollama model to start generating code.",
+            },
+            { status: 503 },
           );
         }
-        if (forceLocal) {
-          return localResponse(localInput, isSocial(question) ? "Here" : "Local core");
-        }
-        const route = resolveLlm(requestedModel || picked.id, { openrouterKey, routingMode });
-        if (!route) {
-          return localResponse(localInput, "Local core");
-        }
+
+        const question = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
         const knowledge = await Promise.race([
           knowledgeForPrompt(question),
           new Promise<string>((resolve) => setTimeout(() => resolve(""), 120)),
         ]);
         const intent = body.crew?.intent;
         const crewed = Boolean(clip(body.crew?.project, 8));
-        const build =
+        const explicitCodeChatMode =
+          body.chatMode === "ask" ||
+          body.chatMode === "plan" ||
+          body.chatMode === "debug" ||
+          body.chatMode === "review";
+        const buildWanted =
           intent === "ship" ||
-          (!crewed && (tools.build || mode === "build" || bot.id === "forge")) ||
-          (crewed && Boolean(tools.build) && intent !== "pass" && intent !== "ask");
-        const think = !build && (tools.think || mode === "think" || bot.id === "veda" || bot.id === "sentinel");
-        const maxTokens = build ? 6000 : think || crewed ? 2800 : 1800;
-        const temperature = mode === "code" || bot.id === "anvil" ? 0.3 : mode === "creative" || build ? 0.8 : 0.6;
+          (!crewed &&
+            !explicitCodeChatMode &&
+            (body.chatMode === "build" || tools.build || mode === "build" || bot.id === "forge"));
+        const think = !buildWanted && (tools.think || mode === "think" || bot.id === "veda" || bot.id === "sentinel");
+        const maxTokens = body.chatMode === "build" || buildWanted ? 6000 : think || crewed ? 2800 : 2000;
+        const temperature =
+          body.chatMode === "debug" || body.chatMode === "build" || mode === "code" || bot.id === "anvil"
+            ? 0.25
+            : mode === "creative" || buildWanted
+              ? 0.75
+              : 0.5;
 
-        const payload = {
-          model: route.model,
-          stream: true,
-          max_tokens: maxTokens,
-          temperature,
-          messages: [
-            {
-              role: "system" as const,
-              content: `${systemPrompt(mode, tools, bot.id, build, body.crew, body.workspace, body.chatMode, body.agentId, body.attachments)}${knowledge}`,
-            },
-            ...messages,
-          ],
-        };
+        const sysPrompt = `${systemPrompt(
+          mode,
+          tools,
+          bot.id,
+          buildWanted,
+          body.crew,
+          body.workspace,
+          body.chatMode,
+          body.agentId,
+          body.attachments,
+          connectorPrompt,
+        )}${knowledge}`;
 
         const encoder = new TextEncoder();
         const decoder = new TextDecoder();
 
         const stream = new ReadableStream({
           async start(controller) {
+            const startedAt = Date.now();
             let closed = false;
-            let produced = 0;
             const send = (obj: unknown) => {
               if (closed) return;
               controller.enqueue(encoder.encode(`data: ${JSON.stringify(obj)}\n\n`));
@@ -305,154 +387,293 @@ export const Route = createFileRoute("/api/chat")({
               controller.enqueue(encoder.encode(`: ping\n\n`));
             };
 
-            send({ type: "status", text: bot.phases[0] ?? "Thinking" });
+            send({ type: "status", text: useOllama ? `Running Ollama (${ollamaTag})` : (bot.phases[0] ?? "Connecting") });
             ping();
 
             const heartbeat = setInterval(() => ping(), 1500);
             const upstreamAbort = new AbortController();
             const onClientAbort = () => upstreamAbort.abort();
             request.signal.addEventListener("abort", onClientAbort);
-            let sawToken = false;
-            let gaveUp = false;
 
             try {
-              const res = await fetch(route.url, {
-                method: "POST",
-                headers: route.headers ?? {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${route.apiKey}`,
-                },
-                body: JSON.stringify(payload),
-                signal: upstreamAbort.signal,
-              });
-              if (!res.ok) {
-                let detail = `Model gateway returned ${res.status}.`;
-                try {
-                  const errBody = (await res.json()) as { error?: { message?: string } | string };
-                  const msg = typeof errBody.error === "string" ? errBody.error : errBody.error?.message;
-                  if (msg) detail = redactSecrets(msg);
-                } catch {
-                  /* ignore */
-                }
-                if (isQuotaError(res.status, detail) || res.status >= 500) {
-                  markCloudDown(detail);
-                  const fallback = answerLocally(localInput);
-                  send({ type: "status", text: "Local core" });
-                  if (fallback.reasoning) send({ type: "reasoning", text: fallback.reasoning });
-                  const size = 320;
-                  for (let i = 0; i < fallback.text.length; i += size) {
-                    send({ type: "content", text: fallback.text.slice(i, i + size) });
-                  }
+              if (useOllama) {
+                const ollama = new OllamaProvider({
+                  baseUrl: ollamaBaseUrl,
+                  timeoutMs: userSettings?.preferences?.ollamaTimeoutMs ?? 60_000,
+                });
+                const res = await ollama.chat(
+                  [{ role: "system", content: sysPrompt }, ...messages],
+                  {
+                    model: ollamaTag,
+                    stream: true,
+                    options: {
+                      num_ctx: userSettings?.preferences?.ollamaNumCtx ?? 8192,
+                      num_predict: maxTokens,
+                      temperature,
+                      keep_alive: userSettings?.preferences?.ollamaKeepAlive ?? "5m",
+                    },
+                    onDelta: ({ text, thinking }) => {
+                      if (thinking) send({ type: "reasoning", text: thinking });
+                      if (text) send({ type: "content", text });
+                    },
+                    signal: upstreamAbort.signal,
+                  },
+                );
+                if (!res.ok) {
+                  send({
+                    type: "error",
+                    code: "OLLAMA_ERROR",
+                    text: redactSecrets(res.error || `Local Ollama failed for model "${ollamaTag}".`),
+                  });
                   return;
                 }
-                send({ type: "error", text: detail });
-                return;
-              }
-              if (!res.body) {
-                send({ type: "error", text: "Empty model stream." });
-                return;
-              }
-
-              const upstream = res.body.getReader();
-              let buffer = "";
-              const firstTokenWatch = setTimeout(() => {
-                if (!sawToken && !closed) {
-                  gaveUp = true;
-                  upstreamAbort.abort();
-                }
-              }, 12000);
-
-              try {
-                while (true) {
-                  const { done, value } = await upstream.read();
-                  if (done) break;
-                  buffer += decoder.decode(value, { stream: true });
-                  const lines = buffer.split("\n");
-                  buffer = lines.pop() ?? "";
-                  for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed || trimmed.startsWith(":")) continue;
-                    if (!trimmed.startsWith("data:")) continue;
-                    const data = trimmed.slice(5).trim();
-                    if (!data || data === "[DONE]") continue;
-                    try {
-                      const json = JSON.parse(data) as {
-                        choices?: {
-                          delta?: {
-                            content?: string;
-                            reasoning?: string;
-                            reasoning_content?: string;
-                          };
-                        }[];
-                        error?: { message?: string };
-                      };
-                      if (json.error?.message) {
-                        if (!sawToken && isQuotaError(0, json.error.message)) {
-                          markCloudDown(json.error.message);
-                          const fallback = answerLocally(localInput);
-                          send({ type: "status", text: "Local core" });
-                          if (fallback.reasoning) send({ type: "reasoning", text: fallback.reasoning });
-                          const size = 320;
-                          for (let i = 0; i < fallback.text.length; i += size) {
-                            send({ type: "content", text: fallback.text.slice(i, i + size) });
-                          }
-                          continue;
-                        }
-                        send({ type: "error", text: json.error.message });
-                        continue;
-                      }
-                      const delta = json.choices?.[0]?.delta;
-                      const reason = delta?.reasoning ?? delta?.reasoning_content;
-                      if (reason) {
-                        sawToken = true;
-                        produced += reason.length;
-                        send({ type: "reasoning", text: reason });
-                      }
-                      if (delta?.content) {
-                        sawToken = true;
-                        produced += delta.content.length;
-                        send({ type: "content", text: delta.content });
-                      }
-                    } catch {
-                      /* keep reading */
-                    }
-                  }
-                }
-              } finally {
-                clearTimeout(firstTokenWatch);
-              }
-              if (!sawToken && !request.signal.aborted) {
-                const fallback = answerLocally(localInput);
-                send({ type: "status", text: "Local core" });
-                if (fallback.reasoning) send({ type: "reasoning", text: fallback.reasoning });
-                const size = 320;
-                for (let i = 0; i < fallback.text.length; i += size) {
-                  send({ type: "content", text: fallback.text.slice(i, i + size) });
-                }
-                produced += fallback.text.length;
-              }
-              send({ type: "done" });
-            } catch (err) {
-              if (request.signal.aborted && !gaveUp) return;
-              if (!sawToken && !closed) {
-                const fallback = answerLocally(localInput);
-                send({ type: "status", text: "Local core" });
-                if (fallback.reasoning) send({ type: "reasoning", text: fallback.reasoning });
-                const size = 320;
-                for (let i = 0; i < fallback.text.length; i += size) {
-                  send({ type: "content", text: fallback.text.slice(i, i + size) });
-                }
-                produced += fallback.text.length;
+                const promptTokens = res.promptTokens || Math.ceil((sysPrompt.length + question.length) / 4);
+                const completionTokens = res.completionTokens || Math.ceil(res.text.length / 4);
+                const source = res.promptTokens > 0 && res.completionTokens > 0 ? "provider" : "estimated";
+                send({
+                  type: "usage",
+                  promptTokens,
+                  completionTokens,
+                  totalTokens: promptTokens + completionTokens,
+                  source,
+                  provider: "ollama",
+                  model: ollamaTag,
+                });
+                void persistChatUsage({
+                  userId: sessionUser?.id,
+                  provider: "ollama",
+                  modelId: ollamaTag,
+                  promptTokens,
+                  completionTokens,
+                  estimatedCostUsd: 0,
+                  latencyMs: Date.now() - startedAt,
+                });
                 send({ type: "done" });
                 return;
               }
-              const message = err instanceof Error ? err.message : "Stream failed.";
-              send({ type: "error", text: message });
-            } finally {
-              if (produced > 0) {
-                clearCloudDown();
-                void recordUsage(Math.ceil(produced / 4), route.provider);
+
+              let lastFailure = "Failed to connect to configured AI provider.";
+              let lastCode = "PROVIDER_ERROR";
+
+              for (const endpoint of cloudChain) {
+                if (request.signal.aborted) return;
+                send({ type: "status", text: `Querying ${endpoint.provider} (${endpoint.descriptor.id})` });
+
+                const bodyPayload = buildProviderRequestPayload(endpoint, {
+                  messages: [{ role: "system" as const, content: sysPrompt }, ...messages],
+                  stream: true,
+                  maxTokens,
+                  temperature,
+                });
+                if (endpoint.protocol !== "anthropic" && (endpoint.provider === "openrouter" || endpoint.provider === "groq")) {
+                  bodyPayload.stream_options = { include_usage: true };
+                }
+
+                let sawToken = false;
+                let charCount = 0;
+                let accumulatedReply = "";
+                let providerPromptTokens = 0;
+                let providerCompletionTokens = 0;
+                let hasProviderUsage = false;
+
+                try {
+                  const res = await fetch(endpoint.url, {
+                    method: "POST",
+                    headers: endpoint.headers,
+                    body: JSON.stringify(bodyPayload),
+                    signal: upstreamAbort.signal,
+                  });
+
+                  if (!res.ok) {
+                    let detail = `${endpoint.provider} returned HTTP ${res.status}.`;
+                    try {
+                      const errBody = (await res.json()) as { error?: { message?: string } | string };
+                      const msg = typeof errBody.error === "string" ? errBody.error : errBody.error?.message;
+                      if (msg) detail = redactSecrets(msg);
+                    } catch {
+                      /* ignore */
+                    }
+                    lastFailure = detail;
+                    lastCode =
+                      res.status === 401 || res.status === 403
+                        ? "AUTH_FAILED"
+                        : res.status === 429
+                          ? "RATE_LIMITED"
+                          : "PROVIDER_ERROR";
+                    // Only fail over when another endpoint exists and auth wasn't the sole target error
+                    if (cloudChain.length > 1) continue;
+                    send({ type: "error", code: lastCode, text: lastFailure });
+                    return;
+                  }
+
+                  if (!res.body) {
+                    lastFailure = `${endpoint.provider} returned an empty response stream.`;
+                    continue;
+                  }
+
+                  const upstream = res.body.getReader();
+                  let buffer = "";
+                  while (true) {
+                    const { done, value } = await upstream.read();
+                    if (done) break;
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split("\n");
+                    buffer = lines.pop() ?? "";
+                    for (const line of lines) {
+                      const trimmed = line.trim();
+                      if (!trimmed || trimmed.startsWith(":") || !trimmed.startsWith("data:")) continue;
+                      const data = trimmed.slice(5).trim();
+                      if (!data || data === "[DONE]") continue;
+                      try {
+                        const json = JSON.parse(data) as {
+                          type?: string;
+                          message?: { usage?: { input_tokens?: number; output_tokens?: number } };
+                          delta?: { type?: string; text?: string; thinking?: string; stop_reason?: string };
+                          choices?: {
+                            delta?: {
+                              content?: string;
+                              reasoning?: string;
+                              reasoning_content?: string;
+                            };
+                          }[];
+                          usage?: {
+                            prompt_tokens?: number;
+                            completion_tokens?: number;
+                            input_tokens?: number;
+                            output_tokens?: number;
+                          };
+                          error?: { message?: string };
+                        };
+                        if (json.error?.message) {
+                          lastFailure = redactSecrets(json.error.message);
+                          if (!sawToken && cloudChain.length > 1) break;
+                          send({ type: "error", code: "PROVIDER_ERROR", text: lastFailure });
+                          return;
+                        }
+                        if (endpoint.protocol === "anthropic") {
+                          if (json.type === "message_start" && json.message?.usage) {
+                            if (typeof json.message.usage.input_tokens === "number") {
+                              providerPromptTokens = json.message.usage.input_tokens;
+                              hasProviderUsage = true;
+                            }
+                          }
+                          if (json.usage?.output_tokens) {
+                            providerCompletionTokens = json.usage.output_tokens;
+                            hasProviderUsage = true;
+                          }
+                          if (json.type === "content_block_delta" && json.delta) {
+                            if (json.delta.type === "thinking_delta" && json.delta.thinking) {
+                              sawToken = true;
+                              charCount += json.delta.thinking.length;
+                              send({ type: "reasoning", text: json.delta.thinking });
+                            }
+                            if (json.delta.type === "text_delta" && json.delta.text) {
+                              sawToken = true;
+                              charCount += json.delta.text.length;
+                              accumulatedReply += json.delta.text;
+                              send({ type: "content", text: json.delta.text });
+                            }
+                          }
+                          continue;
+                        }
+                        if (json.usage) {
+                          if (typeof json.usage.prompt_tokens === "number") {
+                            providerPromptTokens = json.usage.prompt_tokens;
+                            hasProviderUsage = true;
+                          }
+                          if (typeof json.usage.completion_tokens === "number") {
+                            providerCompletionTokens = json.usage.completion_tokens;
+                            hasProviderUsage = true;
+                          }
+                        }
+                        const delta = json.choices?.[0]?.delta;
+                        const reason = delta?.reasoning ?? delta?.reasoning_content;
+                        if (reason) {
+                          sawToken = true;
+                          charCount += reason.length;
+                          send({ type: "reasoning", text: reason });
+                        }
+                        if (delta?.content) {
+                          sawToken = true;
+                          charCount += delta.content.length;
+                          accumulatedReply += delta.content;
+                          send({ type: "content", text: delta.content });
+                        }
+                      } catch {
+                        /* ignore partial json */
+                      }
+                    }
+                  }
+
+                  if (sawToken) {
+                    if (
+                      sessionUser &&
+                      gmailConn?.status === "connected" &&
+                      gmailConn.autoSendInChat &&
+                      /\b(send|email|mail)\b/i.test(question)
+                    ) {
+                      const gmailMatch = accumulatedReply.match(/```gmail-action\s*\r?\n([\s\S]*?)```/i);
+                      if (gmailMatch?.[1]) {
+                        try {
+                          const actionJson = JSON.parse(gmailMatch[1].trim()) as {
+                            to?: string;
+                            subject?: string;
+                            body?: string;
+                          };
+                          if (actionJson.to && actionJson.subject && actionJson.body) {
+                            send({ type: "status", text: `Sending email via Gmail (${actionJson.to})...` });
+                            const sent = await sendGmailForUser(sql, sessionUser.id, {
+                              to: actionJson.to,
+                              subject: actionJson.subject,
+                              body: actionJson.body,
+                            });
+                            send({ type: "content", text: `\n\n> **Gmail Sent:** ${sent.detail}` });
+                          }
+                        } catch (mailErr) {
+                          const errMsg = redactSecrets(
+                            mailErr instanceof Error ? mailErr.message : "Gmail dispatch failed.",
+                          );
+                          send({ type: "content", text: `\n\n> **Gmail Send Failed:** ${errMsg}` });
+                        }
+                      }
+                    }
+
+                    const estPrompt = Math.ceil((sysPrompt.length + question.length) / 4);
+                    const estComp = Math.ceil(charCount / 4);
+                    const finalPrompt = hasProviderUsage ? providerPromptTokens : estPrompt;
+                    const finalComp = hasProviderUsage ? providerCompletionTokens : estComp;
+                    const usageSource = hasProviderUsage ? "provider" : "estimated";
+
+                    send({
+                      type: "usage",
+                      promptTokens: finalPrompt,
+                      completionTokens: finalComp,
+                      totalTokens: finalPrompt + finalComp,
+                      source: usageSource,
+                      provider: endpoint.provider,
+                      model: endpoint.descriptor.id,
+                    });
+                    void persistChatUsage({
+                      userId: sessionUser?.id,
+                      provider: endpoint.provider,
+                      modelId: endpoint.descriptor.id,
+                      promptTokens: finalPrompt,
+                      completionTokens: finalComp,
+                      estimatedCostUsd: estimateCostUsd(endpoint.descriptor.pricing, finalPrompt, finalComp),
+                      latencyMs: Date.now() - startedAt,
+                    });
+                    send({ type: "done" });
+                    return;
+                  }
+                  lastFailure = `${endpoint.provider} completed without returning tokens.`;
+                } catch (err) {
+                  if (request.signal.aborted) return;
+                  lastFailure = redactSecrets(err instanceof Error ? err.message : "Network error reaching provider.");
+                }
               }
+
+              send({ type: "error", code: lastCode, text: lastFailure });
+            } finally {
               closed = true;
               clearInterval(heartbeat);
               request.signal.removeEventListener("abort", onClientAbort);
@@ -465,14 +686,7 @@ export const Route = createFileRoute("/api/chat")({
           },
         });
 
-        return new Response(stream, {
-          headers: {
-            "Content-Type": "text/event-stream; charset=utf-8",
-            "Cache-Control": "no-cache, no-transform",
-            Connection: "keep-alive",
-            "X-Accel-Buffering": "no",
-          },
-        });
+        return new Response(stream, { headers: SSE_HEADERS });
       },
     },
   },

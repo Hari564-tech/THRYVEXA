@@ -12,6 +12,7 @@ const TEST_FILES = [
   "src/lib/auth/gate-identity.test.ts",
   "src/lib/auth/sign-in-gate.test.ts",
   "src/lib/preview-path-prefix.test.ts",
+  "src/lib/cortex.test.ts",
   "src/lib/workspace-schema.test.ts",
   "src/lib/ide-store.test.ts",
   "src/modules/security/security.test.ts",

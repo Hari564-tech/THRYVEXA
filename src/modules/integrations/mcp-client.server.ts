@@ -41,7 +41,10 @@ export interface McpCallResult {
   error?: string;
 }
 
-export async function validateMcpHttpsUrl(rawUrl: string): Promise<string> {
+export async function validateMcpHttpsUrl(
+  rawUrl: string,
+  options?: { allowLocalhost?: boolean },
+): Promise<string> {
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.length > 360) {
     throw new McpSecurityError("MCP endpoint URL must be between 1 and 360 characters.");
@@ -54,12 +57,31 @@ export async function validateMcpHttpsUrl(rawUrl: string): Promise<string> {
     throw new McpSecurityError("Invalid MCP endpoint URL.");
   }
 
-  if (parsed.protocol.toLowerCase() !== "https:") {
-    throw new McpSecurityError("MCP server connections require public https:// URLs.");
+  if (parsed.username || parsed.password) {
+    throw new McpSecurityError("MCP server URLs must not include embedded credentials.");
   }
 
+  const proto = parsed.protocol.toLowerCase();
   const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1").toLowerCase();
-  if (!host || host === "localhost" || host === "metadata.google.internal" || host === "metadata") {
+  const isLoopback = host === "localhost" || host === "127.0.0.1" || host === "::1";
+
+  if (options?.allowLocalhost && isLoopback && (proto === "http:" || proto === "https:")) {
+    return parsed.toString();
+  }
+
+  if (proto !== "https:") {
+    throw new McpSecurityError("MCP server connections require public https:// URLs (or enable local loopback mode for localhost/127.0.0.1).");
+  }
+
+  if (
+    !host ||
+    host === "localhost" ||
+    host === "metadata.google.internal" ||
+    host === "metadata" ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localhost")
+  ) {
     throw new McpSecurityError(`Blocked restricted MCP host "${parsed.hostname}".`);
   }
 
@@ -72,11 +94,15 @@ export async function validateMcpHttpsUrl(rawUrl: string): Promise<string> {
 
   try {
     const records = await dns.lookup(host, { all: true });
+    if (records.length === 0) {
+      throw new McpSecurityError(`MCP host "${host}" did not resolve to any public IP address.`);
+    }
     if (records.some((r) => isPrivateOrMetadataIp(r.address))) {
       throw new McpSecurityError(`MCP host "${host}" resolved to a private or metadata IP address.`);
     }
   } catch (err) {
     if (err instanceof McpSecurityError) throw err;
+    throw new McpSecurityError(`Could not verify public DNS resolution for MCP host "${host}".`);
   }
 
   return parsed.toString();
@@ -161,9 +187,10 @@ async function postMcpRpc(
 export async function listMcpTools(options: {
   url: string;
   token?: string;
+  allowLocalhost?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<McpListResult> {
-  const safeUrl = await validateMcpHttpsUrl(options.url);
+  const safeUrl = await validateMcpHttpsUrl(options.url, { allowLocalhost: options.allowLocalhost });
   const fetchFn = options.fetchImpl ?? fetch;
 
   const init = await postMcpRpc(
@@ -231,6 +258,7 @@ export async function callMcpTool(options: {
   toolName: string;
   args?: Record<string, unknown>;
   approved?: boolean;
+  allowLocalhost?: boolean;
   fetchImpl?: typeof fetch;
 }): Promise<McpCallResult> {
   if (!options.approved) {
@@ -238,7 +266,7 @@ export async function callMcpTool(options: {
       `Calling remote MCP tool "${options.toolName}" requires explicit human approval.`,
     );
   }
-  const safeUrl = await validateMcpHttpsUrl(options.url);
+  const safeUrl = await validateMcpHttpsUrl(options.url, { allowLocalhost: options.allowLocalhost });
   const fetchFn = options.fetchImpl ?? fetch;
 
   const init = await postMcpRpc(

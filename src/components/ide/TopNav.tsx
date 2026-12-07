@@ -114,7 +114,7 @@ export function TopNav() {
                   const res = await switchDesktopWorkspaceFolder(chosen);
                   if (res.ok) {
                     useIdeStore.setState({ tabs: [], activeTabPath: null });
-                    await useIdeStore.getState().loadTree();
+                    await Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
                     toast.success(`Opened workspace: ${res.path}`);
                   }
                 }
@@ -186,7 +186,7 @@ export function TopNav() {
                 ? ideStatus?.database === "neon"
                   ? "Cloud Ready"
                   : "AI Online"
-                : "Local Core"}
+                : "AI Offline"}
           </span>
         </button>
 

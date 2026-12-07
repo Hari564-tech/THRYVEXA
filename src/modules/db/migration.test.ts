@@ -13,11 +13,13 @@ test("migrations 0001_auth, 0002, and 0003 apply cleanly on PGLite and enforce c
   const m0002 = readFileSync(join(root, "migrations", "0002_workspace.sql"), "utf8");
   const m0003 = readFileSync(join(root, "migrations", "0003_nexus_ide.sql"), "utf8");
   const m0004 = readFileSync(join(root, "migrations", "0004_rate_limits.sql"), "utf8");
+  const m0005 = readFileSync(join(root, "migrations", "0005_connectors_and_providers.sql"), "utf8");
 
   await pg.exec(m0001);
   await pg.exec(m0002);
   await pg.exec(m0003);
   await pg.exec(m0004);
+  await pg.exec(m0005);
 
   await pg.query(
     "insert into ide_user_profiles (id, email, display_name) values ($1, $2, $3)",

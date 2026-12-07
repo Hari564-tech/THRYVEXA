@@ -35,6 +35,7 @@ const STATUS: Record<ArtifactStatus | "empty", string> = {
 export function CrewRoom() {
   const projects = useCrew((s) => s.projects);
   const activeId = useCrew((s) => s.activeId);
+  const previewOpen = useTYC((s) => s.previewOpen);
   const project = projects.find((p) => p.id === activeId) ?? projects[0];
   const [pane, setPane] = useState<Pane>("chat");
 
@@ -68,16 +69,22 @@ export function CrewRoom() {
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <CrewHeader project={project} pane={pane} setPane={setPane} />
-      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+      <CrewHeader project={project} pane={pane} setPane={setPane} previewOpen={previewOpen} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col xl:flex-row">
         <ProjectRail
           projects={projects}
           activeId={project.id}
-          className={pane === "projects" ? "flex" : "hidden xl:flex"}
+          className={pane === "projects" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
           onOpen={() => setPane("chat")}
         />
-        <Room project={project} className={pane === "chat" ? "flex" : "hidden xl:flex"} />
-        <Board project={project} className={pane === "board" ? "flex" : "hidden xl:flex"} />
+        <Room
+          project={project}
+          className={pane === "chat" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
+        />
+        <Board
+          project={project}
+          className={pane === "board" ? "flex" : previewOpen ? "hidden 2xl:flex" : "hidden xl:flex"}
+        />
       </div>
     </section>
   );
@@ -87,10 +94,12 @@ function CrewHeader({
   project,
   pane,
   setPane,
+  previewOpen,
 }: {
   project: CrewProject;
   pane: Pane;
   setPane: (pane: Pane) => void;
+  previewOpen: boolean;
 }) {
   const running = useCrew((s) => s.running);
   const phase = useCrew((s) => s.phase);
@@ -185,7 +194,7 @@ function CrewHeader({
           <span />
         </div>
       ) : null}
-      <div className="flex gap-1 border-t border-line p-1 xl:hidden">
+      <div className={cn("flex gap-1 border-t border-line p-1", previewOpen ? "2xl:hidden" : "xl:hidden")}>
         {(
           [
             ["chat", "Room"],
@@ -246,7 +255,7 @@ function ProjectRail({
   const running = useCrew((s) => s.running);
 
   return (
-    <aside className={cn("custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line bg-panel xl:w-60 xl:border-r", className)}>
+    <aside className={cn("custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line bg-panel xl:w-52 xl:border-r 2xl:w-60", className)}>
       <div className="p-2">
         <button
           type="button"
@@ -343,7 +352,7 @@ function CreateForm({ onCreate, compact }: { onCreate: () => void; compact?: boo
       <div className="flex flex-wrap items-center gap-1.5 pb-1">
         <span className="text-[11px] font-medium text-dim mr-1 flex items-center gap-1">
           <Sparkles className="size-3 text-accent" />
-          Starter ideas:
+          Sample templates:
         </span>
         {TEMPLATES.map((t) => (
           <button
@@ -430,7 +439,7 @@ function Room({ project, className }: { project: CrewProject; className?: string
   }, [project.id, project.turns.length, arm]);
 
   return (
-    <div className={cn("relative min-h-0 min-w-0 flex-1 flex-col", className)}>
+    <div className={cn("relative min-h-0 min-w-0 flex-1 flex-col xl:min-w-[340px]", className)}>
       <SeatStrip project={project} />
       <div ref={scrollerRef} className="chat-scroller custom-scroll min-h-0 flex-1 overflow-y-auto px-4">
         <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 py-6">
@@ -640,7 +649,7 @@ function Board({ project, className }: { project: CrewProject; className?: strin
   }, [project.id, project.lanes]);
 
   return (
-    <aside className={cn("custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line xl:w-96 xl:border-l", className)}>
+    <aside className={cn("custom-scroll min-h-0 w-full shrink-0 flex-col overflow-y-auto border-line xl:w-80 xl:border-l 2xl:w-96", className)}>
       <div className="space-y-4 px-4 py-4">
         <div>
           <div className="text-xs tracking-wide text-dim uppercase">Shared brief</div>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { answerLocally, isSocial } from "./cortex.ts";
+import { answerLocally, isSocial, siteTitle } from "./cortex.ts";
 
 test("hi is social and gets a greeting", () => {
   assert.equal(isSocial("hi"), true);
@@ -35,4 +35,10 @@ test("crew pass emits an artifact header", () => {
   });
   assert.match(answer.text, /^TITLE:/);
   assert.match(answer.text, /STATUS: ready/);
+});
+
+test("siteTitle strips keywords only on word boundaries so words like workspaces never truncate to Worksp Ces", () => {
+  assert.equal(siteTitle("Build a website for workspaces"), "Workspaces");
+  assert.equal(siteTitle("Create a homepage for teams"), "Teams");
+  assert.doesNotMatch(siteTitle("Manage modern workspaces"), /worksp\s+ces/i);
 });

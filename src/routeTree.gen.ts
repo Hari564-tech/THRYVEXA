@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ApiBrowserQaRouteImport } from './routes/api/browser-qa'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
+import { Route as ApiConnectorsRouteImport } from './routes/api/connectors'
 import { Route as ApiGitRouteImport } from './routes/api/git'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
@@ -20,6 +21,7 @@ import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiOllamaRouteImport } from './routes/api/ollama'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
+import { Route as ApiProvidersRouteImport } from './routes/api/providers'
 import { Route as ApiRunnerRouteImport } from './routes/api/runner'
 import { Route as ApiSettingsRouteImport } from './routes/api/settings'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
@@ -36,6 +38,7 @@ import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestr
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
 import { Route as ApiSystemStatusRouteImport } from './routes/api/system/status'
+import { Route as ApiConnectorsGoogleCallbackRouteImport } from './routes/api/connectors.google.callback'
 import { Route as ApiOrchestratorRunsIdRouteImport } from './routes/api/orchestrator/runs.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -56,6 +59,11 @@ const ApiBrowserQaRoute = ApiBrowserQaRouteImport.update({
 const ApiChatRoute = ApiChatRouteImport.update({
   id: '/api/chat',
   path: '/api/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiConnectorsRoute = ApiConnectorsRouteImport.update({
+  id: '/api/connectors',
+  path: '/api/connectors',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiGitRoute = ApiGitRouteImport.update({
@@ -91,6 +99,11 @@ const ApiOllamaRoute = ApiOllamaRouteImport.update({
 const ApiProjectsRoute = ApiProjectsRouteImport.update({
   id: '/api/projects',
   path: '/api/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProvidersRoute = ApiProvidersRouteImport.update({
+  id: '/api/providers',
+  path: '/api/providers',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiRunnerRoute = ApiRunnerRouteImport.update({
@@ -173,6 +186,12 @@ const ApiSystemStatusRoute = ApiSystemStatusRouteImport.update({
   path: '/api/system/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiConnectorsGoogleCallbackRoute =
+  ApiConnectorsGoogleCallbackRouteImport.update({
+    id: '/google/callback',
+    path: '/google/callback',
+    getParentRoute: () => ApiConnectorsRoute,
+  } as any)
 const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -184,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/connectors': typeof ApiConnectorsRouteWithChildren
   '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -191,6 +211,7 @@ export interface FileRoutesByFullPath {
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
@@ -207,6 +228,7 @@ export interface FileRoutesByFullPath {
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesByTo {
@@ -214,6 +236,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/connectors': typeof ApiConnectorsRouteWithChildren
   '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -221,6 +244,7 @@ export interface FileRoutesByTo {
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
@@ -237,6 +261,7 @@ export interface FileRoutesByTo {
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesById {
@@ -245,6 +270,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
+  '/api/connectors': typeof ApiConnectorsRouteWithChildren
   '/api/git': typeof ApiGitRoute
   '/api/health': typeof ApiHealthRouteWithChildren
   '/api/ide-files': typeof ApiIdeFilesRoute
@@ -252,6 +278,7 @@ export interface FileRoutesById {
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
+  '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
   '/api/workspace': typeof ApiWorkspaceRoute
@@ -268,6 +295,7 @@ export interface FileRoutesById {
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRouteTypes {
@@ -277,6 +305,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/connectors'
     | '/api/git'
     | '/api/health'
     | '/api/ide-files'
@@ -284,6 +313,7 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/ollama'
     | '/api/projects'
+    | '/api/providers'
     | '/api/runner'
     | '/api/settings'
     | '/api/workspace'
@@ -300,6 +330,7 @@ export interface FileRouteTypes {
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/connectors/google/callback'
     | '/api/orchestrator/runs/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -307,6 +338,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/connectors'
     | '/api/git'
     | '/api/health'
     | '/api/ide-files'
@@ -314,6 +346,7 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/ollama'
     | '/api/projects'
+    | '/api/providers'
     | '/api/runner'
     | '/api/settings'
     | '/api/workspace'
@@ -330,6 +363,7 @@ export interface FileRouteTypes {
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/connectors/google/callback'
     | '/api/orchestrator/runs/$id'
   id:
     | '__root__'
@@ -337,6 +371,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/api/browser-qa'
     | '/api/chat'
+    | '/api/connectors'
     | '/api/git'
     | '/api/health'
     | '/api/ide-files'
@@ -344,6 +379,7 @@ export interface FileRouteTypes {
     | '/api/integrations'
     | '/api/ollama'
     | '/api/projects'
+    | '/api/providers'
     | '/api/runner'
     | '/api/settings'
     | '/api/workspace'
@@ -360,6 +396,7 @@ export interface FileRouteTypes {
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/connectors/google/callback'
     | '/api/orchestrator/runs/$id'
   fileRoutesById: FileRoutesById
 }
@@ -368,6 +405,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ApiBrowserQaRoute: typeof ApiBrowserQaRoute
   ApiChatRoute: typeof ApiChatRoute
+  ApiConnectorsRoute: typeof ApiConnectorsRouteWithChildren
   ApiGitRoute: typeof ApiGitRoute
   ApiHealthRoute: typeof ApiHealthRouteWithChildren
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
@@ -375,6 +413,7 @@ export interface RootRouteChildren {
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
   ApiOllamaRoute: typeof ApiOllamaRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
+  ApiProvidersRoute: typeof ApiProvidersRoute
   ApiRunnerRoute: typeof ApiRunnerRoute
   ApiSettingsRoute: typeof ApiSettingsRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
@@ -418,6 +457,13 @@ declare module '@tanstack/react-router' {
       path: '/api/chat'
       fullPath: '/api/chat'
       preLoaderRoute: typeof ApiChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/connectors': {
+      id: '/api/connectors'
+      path: '/api/connectors'
+      fullPath: '/api/connectors'
+      preLoaderRoute: typeof ApiConnectorsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/git': {
@@ -467,6 +513,13 @@ declare module '@tanstack/react-router' {
       path: '/api/projects'
       fullPath: '/api/projects'
       preLoaderRoute: typeof ApiProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/providers': {
+      id: '/api/providers'
+      path: '/api/providers'
+      fullPath: '/api/providers'
+      preLoaderRoute: typeof ApiProvidersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/runner': {
@@ -581,6 +634,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSystemStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/connectors/google/callback': {
+      id: '/api/connectors/google/callback'
+      path: '/google/callback'
+      fullPath: '/api/connectors/google/callback'
+      preLoaderRoute: typeof ApiConnectorsGoogleCallbackRouteImport
+      parentRoute: typeof ApiConnectorsRoute
+    }
     '/api/orchestrator/runs/$id': {
       id: '/api/orchestrator/runs/$id'
       path: '/$id'
@@ -590,6 +650,18 @@ declare module '@tanstack/react-router' {
     }
   }
 }
+
+interface ApiConnectorsRouteChildren {
+  ApiConnectorsGoogleCallbackRoute: typeof ApiConnectorsGoogleCallbackRoute
+}
+
+const ApiConnectorsRouteChildren: ApiConnectorsRouteChildren = {
+  ApiConnectorsGoogleCallbackRoute: ApiConnectorsGoogleCallbackRoute,
+}
+
+const ApiConnectorsRouteWithChildren = ApiConnectorsRoute._addFileChildren(
+  ApiConnectorsRouteChildren,
+)
 
 interface ApiHealthRouteChildren {
   ApiHealthLiveRoute: typeof ApiHealthLiveRoute
@@ -633,6 +705,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ApiBrowserQaRoute: ApiBrowserQaRoute,
   ApiChatRoute: ApiChatRoute,
+  ApiConnectorsRoute: ApiConnectorsRouteWithChildren,
   ApiGitRoute: ApiGitRoute,
   ApiHealthRoute: ApiHealthRouteWithChildren,
   ApiIdeFilesRoute: ApiIdeFilesRoute,
@@ -640,6 +713,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIntegrationsRoute: ApiIntegrationsRoute,
   ApiOllamaRoute: ApiOllamaRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
+  ApiProvidersRoute: ApiProvidersRoute,
   ApiRunnerRoute: ApiRunnerRoute,
   ApiSettingsRoute: ApiSettingsRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,

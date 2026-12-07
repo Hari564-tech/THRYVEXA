@@ -216,6 +216,112 @@ async function main() {
     await win1.getByText("hello-desktop.ts").first().click();
     await win1.getByText("NEXUS IDE Standalone Desktop").first().waitFor({ state: "visible", timeout: 15_000 });
 
+    // Verify unconfigured AI / Browser QA / Runner policies & UI flows inside packaged Electron
+    // (Run intentional 503/403 probes via context.request to avoid Chromium console noise while sharing session cookies)
+    const apiReq = win1.context().request;
+    const chatNoKeyRes = await apiReq.post(`${baseOrigin}/api/chat`, {
+      data: {
+        mode: "chat",
+        botId: "core",
+        messages: [{ role: "user", content: "Hello THRYVEXA" }],
+      },
+    });
+    const chatNoKeyText = await chatNoKeyRes.text();
+    const blockedCurlRes = await apiReq.post(`${baseOrigin}/api/runner`, {
+      data: { command: "curl https://example.com" },
+    });
+
+    const readinessProbes = await win1.evaluate(async () => {
+      const statusRes = await fetch("/api/ide-status");
+      const statusData = await statusRes.json();
+
+      const qaProbeRes = await fetch("/api/browser-qa");
+      const qaProbeData = await qaProbeRes.json();
+
+      const echoRes = await fetch("/api/runner", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ command: "echo thryvexa-ok" }),
+      });
+      const echoData = await echoRes.json();
+
+      const qaRunRes = await fetch("/api/browser-qa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          srcDoc: "<!doctype html><html><head><title>THRYVEXA QA</title></head><body><main><h1>Verified Desktop QA</h1><button>Go</button></main></body></html>",
+          captureScreenshots: false,
+        }),
+      });
+      const qaRunData = await qaRunRes.json();
+
+      const provRes = await fetch("/api/providers");
+      const provData = await provRes.json();
+      const connRes = await fetch("/api/connectors");
+      const connData = await connRes.json();
+
+      return {
+        tokens: typeof statusData?.tokens === "number" ? statusData.tokens : -1,
+        qaProbeOk: qaProbeRes.ok,
+        qaAvailable: Boolean(qaProbeData?.available),
+        qaSource: qaProbeData?.source ?? null,
+        qaRunOk: qaRunRes.ok && qaRunData?.passed === true,
+        qaRunStatus: qaRunRes.status,
+        qaRunDetail: qaRunData,
+        echoOk: echoRes.ok && echoData?.ok === true && String(echoData?.stdout || "").includes("thryvexa-ok"),
+        providerCount: Array.isArray(provData?.providers) ? provData.providers.length : 0,
+        connectorCount: Array.isArray(connData?.connectors) ? connData.connectors.length : 0,
+        hasGmailAndWa:
+          Array.isArray(connData?.connectors) &&
+          connData.connectors.some((c) => c.id === "gmail") &&
+          connData.connectors.some((c) => c.id === "whatsapp"),
+      };
+    });
+
+    const aiOfflineOk = chatNoKeyRes.status() === 503 && chatNoKeyText.includes("THRYVEXA AI is not configured");
+    const blockedCurlStatus = blockedCurlRes.status();
+    assert.equal(readinessProbes.tokens, 0, `Expected 0 initial tokens, got ${readinessProbes.tokens}`);
+    assert.equal(aiOfflineOk, true, "Expected /api/chat without credentials to return honest 503 AI_NOT_CONFIGURED");
+    assert.equal(readinessProbes.qaProbeOk, true, "Expected /api/browser-qa capability check to succeed");
+    assert.equal(readinessProbes.qaAvailable, true, "Expected /api/browser-qa to locate Chromium/Edge/Chrome in packaged runtime");
+    assert.equal(
+      readinessProbes.qaRunOk,
+      true,
+      `Expected live /api/browser-qa HTML audit to pass inside packaged desktop (status=${readinessProbes.qaRunStatus}, detail=${JSON.stringify(readinessProbes.qaRunDetail)})`,
+    );
+    assert.equal(readinessProbes.echoOk, true, "Expected safe_read echo command to execute without approval/allowlist mismatch");
+    assert.equal(blockedCurlStatus, 403, "Expected unsupported curl command to be blocked immediately with 403");
+    assert.equal(readinessProbes.providerCount, 14, `Expected 14 model providers, got ${readinessProbes.providerCount}`);
+    assert.equal(readinessProbes.connectorCount, 15, `Expected 15 connectors, got ${readinessProbes.connectorCount}`);
+    assert.equal(readinessProbes.hasGmailAndWa, true, "Expected Google Gmail & WhatsApp connectors in /api/connectors");
+    console.log(
+      `[desktop-verify] Readiness probes PASSED (tokens=${readinessProbes.tokens}, providers=${readinessProbes.providerCount}, connectors=${readinessProbes.connectorCount}, ai503=${aiOfflineOk}, qaSource=${readinessProbes.qaSource}, qaRun=${readinessProbes.qaRunOk}, echo=${readinessProbes.echoOk}, curl403=${blockedCurlStatus}).`,
+    );
+
+    // Verify dedicated MCP Management view (does NOT open Settings)
+    await win1.getByTitle("MCP Integrations").first().click();
+    await win1.getByRole("heading", { name: "MCP Servers & Tool Registry" }).waitFor({ state: "visible", timeout: 10_000 });
+    await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-4-mcp.png") });
+
+    // Verify Crew board & Group bots layouts at 1440x900 with zero horizontal overflow
+    await win1.setViewportSize({ width: 1440, height: 900 });
+    for (const roomLabel of ["Crew board", "Group bots"]) {
+      await win1.getByTitle(roomLabel, { exact: true }).first().click();
+      await win1.waitForTimeout(300);
+      const overflow = await win1.evaluate(() => ({
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      assert.ok(
+        overflow.scrollWidth <= overflow.innerWidth + 1,
+        `${roomLabel} overflowed horizontally at 1440x900: ${JSON.stringify(overflow)}`,
+      );
+      await win1.screenshot({
+        path: join(ROOT, "screenshots", `desktop-room-${roomLabel.split(" ")[0].toLowerCase()}.png`),
+      });
+    }
+    await win1.getByTitle("Workspace", { exact: true }).first().click();
+
     // Open Settings -> About THRYVEXA tab & Desktop & Updates tab
     await win1.getByRole("button", { name: "Settings" }).first().click();
     await win1.getByRole("button", { name: "About THRYVEXA" }).first().click();

@@ -13,6 +13,7 @@ import { retrieveScopedContext, saveProjectMemory } from "../project-context/con
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
 import { runRestrictedCommand, type RunnerResult } from "../terminal/runner.server.ts";
+import { recordAgentModelUsage } from "./runs.server.ts";
 
 export const MAX_REPAIR_ITERATIONS = 3;
 
@@ -165,6 +166,7 @@ export async function runSelfCorrectionRepairLoop(
       sqlOverride: options.sqlOverride,
     }).catch(() => ({ contextBlock: "", memoryCount: 0, fileMatches: 0 }));
 
+    const debugStarted = Date.now();
     const debugRes = await executeGatewayCompletion({
       mode: options.routingMode ?? "smart",
       preferredModelId: options.preferredModelId,
@@ -196,6 +198,22 @@ export async function runSelfCorrectionRepairLoop(
 
     totalTokens += debugRes.promptTokens + debugRes.completionTokens;
     totalCostUsd += debugRes.estimatedCostUsd;
+    if (debugRes.promptTokens + debugRes.completionTokens > 0) {
+      await recordAgentModelUsage(
+        {
+          userId: options.userId,
+          projectId: options.projectId,
+          runId: null,
+          provider: debugRes.provider,
+          modelId: debugRes.model,
+          promptTokens: debugRes.promptTokens,
+          completionTokens: debugRes.completionTokens,
+          estimatedCostUsd: debugRes.estimatedCostUsd,
+          latencyMs: Date.now() - debugStarted,
+        },
+        options.sqlOverride,
+      ).catch(() => {});
+    }
 
     if (!debugRes.ok) {
       iterations.push({
@@ -292,6 +310,7 @@ export async function runSelfCorrectionRepairLoop(
       .join("\n\n")
       .slice(0, 5000);
 
+    const reviewStarted = Date.now();
     const reviewRes = await executeGatewayCompletion({
       mode: options.routingMode ?? "smart",
       preferredModelId: options.preferredModelId,
@@ -314,6 +333,22 @@ export async function runSelfCorrectionRepairLoop(
 
     totalTokens += reviewRes.promptTokens + reviewRes.completionTokens;
     totalCostUsd += reviewRes.estimatedCostUsd;
+    if (reviewRes.promptTokens + reviewRes.completionTokens > 0) {
+      await recordAgentModelUsage(
+        {
+          userId: options.userId,
+          projectId: options.projectId,
+          runId: null,
+          provider: reviewRes.provider,
+          modelId: reviewRes.model,
+          promptTokens: reviewRes.promptTokens,
+          completionTokens: reviewRes.completionTokens,
+          estimatedCostUsd: reviewRes.estimatedCostUsd,
+          latencyMs: Date.now() - reviewStarted,
+        },
+        options.sqlOverride,
+      ).catch(() => {});
+    }
 
     if (reviewRes.ok) {
       const parsed = parseJsonFromLlm(reviewRes.text, ReviewVerdictSchema);

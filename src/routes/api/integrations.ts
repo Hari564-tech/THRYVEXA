@@ -2,6 +2,8 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { createFileRoute } from "@tanstack/react-router";
 import { isAppId, isDatadogSite, serviceTags, TYC_PROJECT } from "@/lib/integrations";
+import { UnauthorizedError } from "@/lib/auth/verify.server";
+import { requireApiUser } from "@/modules/security/auth-session.server";
 
 type Payload = {
   action?: string;
@@ -178,6 +180,14 @@ export const Route = createFileRoute("/api/integrations")({
   server: {
     handlers: {
       POST: async ({ request }) => {
+        try {
+          await requireApiUser(request);
+        } catch (err) {
+          if (err instanceof UnauthorizedError) {
+            return Response.json({ error: "Sign in required to probe external integrations." }, { status: 401 });
+          }
+          throw err;
+        }
         let body: Payload;
         try {
           body = (await request.json()) as Payload;

@@ -109,6 +109,7 @@ export interface IdeStatusSnapshot {
       label: string;
       configured: boolean;
       active: boolean;
+      status?: string;
       required?: boolean;
       note: string;
     }>;
@@ -1069,7 +1070,7 @@ export const useIdeStore = create<IdeState>()(
           }
 
           set({ orchestrating: false });
-          await get().loadRuns();
+          await Promise.all([get().loadRuns(), get().loadTree(), get().loadStatus()]);
         } catch (err) {
           set({
             orchestrating: false,

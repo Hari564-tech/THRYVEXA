@@ -32,6 +32,7 @@ export const Route = createFileRoute("/api/mcp/tools")({
           toolName?: string;
           args?: Record<string, unknown>;
           approved?: boolean;
+          allowLocalhost?: boolean;
         } | null;
 
         const url = body?.url?.trim() ?? "";
@@ -54,12 +55,17 @@ export const Route = createFileRoute("/api/mcp/tools")({
               toolName,
               args: body.args,
               approved: Boolean(body.approved),
+              allowLocalhost: Boolean(body.allowLocalhost),
             });
             await recordRunnerAudit(user.id, `mcp tools/call ${toolName}`, "approval_required", res.ok, sql);
             return Response.json(res, { status: res.ok ? 200 : 400 });
           }
 
-          const res = await listMcpTools({ url, token: body?.token });
+          const res = await listMcpTools({
+            url,
+            token: body?.token,
+            allowLocalhost: Boolean(body?.allowLocalhost),
+          });
           await recordRunnerAudit(user.id, `mcp tools/list`, "read", res.ok, sql);
           return Response.json(res, { status: res.ok ? 200 : 400 });
         } catch (err) {

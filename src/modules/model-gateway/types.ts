@@ -10,6 +10,13 @@ export const ModelProviderIdSchema = z.enum([
   "openai",
   "anthropic",
   "deepseek",
+  "xai",
+  "mistral",
+  "together",
+  "fireworks",
+  "perplexity",
+  "cohere",
+  "custom",
   "local",
 ]);
 

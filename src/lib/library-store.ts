@@ -44,7 +44,7 @@ export const SEED_KNOWLEDGE: KnowledgeNote[] = [
 export const SEED_PROJECTS: BoardProject[] = [];
 
 function cleanNotes(value: unknown): KnowledgeNote[] {
-  if (!Array.isArray(value)) return SEED_KNOWLEDGE;
+  if (!Array.isArray(value)) return [];
   const notes = value
     .map((item) => {
       if (!item || typeof item !== "object") return null;
@@ -87,7 +87,7 @@ function cleanProjects(value: unknown): BoardProject[] {
 export const useLibrary = create<LibraryState>()(
   persist(
     (set, get) => ({
-      knowledge: SEED_KNOWLEDGE,
+      knowledge: [],
       projects: SEED_PROJECTS,
       addNote: ({ title, body }) => {
         const next: KnowledgeNote = {

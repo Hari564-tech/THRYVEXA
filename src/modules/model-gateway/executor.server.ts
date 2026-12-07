@@ -14,11 +14,39 @@ export interface GatewayKeys {
   openrouterKey?: string;
   groqKey?: string;
   geminiKey?: string;
+  openaiKey?: string;
+  anthropicKey?: string;
+  deepseekKey?: string;
+  xaiKey?: string;
+  mistralKey?: string;
+  togetherKey?: string;
+  fireworksKey?: string;
+  perplexityKey?: string;
+  cohereKey?: string;
+  customApiKey?: string;
+  customBaseUrl?: string;
+  customModel?: string;
   ollamaBaseUrl?: string;
 }
 
+export type CloudProviderName =
+  | "openrouter"
+  | "groq"
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "deepseek"
+  | "xai"
+  | "mistral"
+  | "together"
+  | "fireworks"
+  | "perplexity"
+  | "cohere"
+  | "custom";
+
 export interface ResolvedProviderEndpoint {
-  provider: "openrouter" | "groq" | "gemini";
+  provider: CloudProviderName;
+  protocol?: "openai" | "anthropic";
   url: string;
   apiKey: string;
   model: string;
@@ -39,6 +67,7 @@ export interface GatewayCompletionResult {
   model: string;
   promptTokens: number;
   completionTokens: number;
+  usageSource?: "provider" | "estimated";
   estimatedCostUsd: number;
   attempts: number;
   error?: string;
@@ -46,6 +75,15 @@ export interface GatewayCompletionResult {
 
 const GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions";
 const GEMINI_CHAT_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
+const ANTHROPIC_CHAT_URL = "https://api.anthropic.com/v1/messages";
+const DEEPSEEK_CHAT_URL = "https://api.deepseek.com/v1/chat/completions";
+const XAI_CHAT_URL = "https://api.x.ai/v1/chat/completions";
+const MISTRAL_CHAT_URL = "https://api.mistral.ai/v1/chat/completions";
+const TOGETHER_CHAT_URL = "https://api.together.xyz/v1/chat/completions";
+const FIREWORKS_CHAT_URL = "https://api.fireworks.ai/inference/v1/chat/completions";
+const PERPLEXITY_CHAT_URL = "https://api.perplexity.ai/chat/completions";
+const COHERE_CHAT_URL = "https://api.cohere.com/compatibility/v1/chat/completions";
 const OPENROUTER_CHAT_URL = `${OPENROUTER_API_BASE}/chat/completions`;
 
 export function extractOpenRouterByokKey(request: Request): string | undefined {
@@ -55,23 +93,40 @@ export function extractOpenRouterByokKey(request: Request): string | undefined {
 }
 
 export function configuredProvidersFromKeys(keys: GatewayKeys): Set<ModelProviderId> {
-  const set = new Set<ModelProviderId>(["local"]);
+  const set = new Set<ModelProviderId>();
   if (keys.openrouterKey?.trim()) set.add("openrouter");
   if (keys.groqKey?.trim()) set.add("groq");
   if (keys.geminiKey?.trim()) set.add("gemini");
+  if (keys.openaiKey?.trim()) set.add("openai");
+  if (keys.anthropicKey?.trim()) set.add("anthropic");
+  if (keys.deepseekKey?.trim()) set.add("deepseek");
+  if (keys.xaiKey?.trim()) set.add("xai");
+  if (keys.mistralKey?.trim()) set.add("mistral");
+  if (keys.togetherKey?.trim()) set.add("together");
+  if (keys.fireworksKey?.trim()) set.add("fireworks");
+  if (keys.perplexityKey?.trim()) set.add("perplexity");
+  if (keys.cohereKey?.trim()) set.add("cohere");
+  if (keys.customBaseUrl?.trim() && (keys.customApiKey?.trim() || keys.customModel?.trim())) {
+    set.add("custom");
+  }
   if (keys.ollamaBaseUrl?.trim()) set.add("ollama");
   return set;
 }
 
-function concreteModelSlug(descriptor: ModelDescriptor): string {
+function concreteModelSlug(descriptor: ModelDescriptor, keys?: GatewayKeys): string {
   switch (descriptor.id) {
     case "groq-gpt-120b":
       return "openai/gpt-oss-120b";
     case "groq-qwen-27b":
-      return "qwen/qwen3.8-27b";
+      return "qwen/qwen3-32b";
     case "gemini-flash":
-      return "gemini-3.5-flash";
+      return "gemini-2.5-flash";
+    case "custom-model":
+      return keys?.customModel?.trim() || "gpt-4o-mini";
     default:
+      if (descriptor.id.startsWith("custom:")) {
+        return descriptor.id.slice("custom:".length) || keys?.customModel?.trim() || "gpt-4o-mini";
+      }
       return descriptor.id;
   }
 }
@@ -80,13 +135,35 @@ export function resolveEndpointForDescriptor(
   descriptor: ModelDescriptor,
   keys: GatewayKeys,
 ): ResolvedProviderEndpoint | null {
+  const bearer = (
+    provider: CloudProviderName,
+    url: string,
+    apiKey: string | undefined,
+  ): ResolvedProviderEndpoint | null => {
+    const clean = apiKey?.trim();
+    if (!clean) return null;
+    return {
+      provider,
+      protocol: "openai",
+      url,
+      apiKey: clean,
+      model: concreteModelSlug(descriptor, keys),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${clean}`,
+      },
+      descriptor,
+    };
+  };
+
   if (descriptor.provider === "openrouter" && keys.openrouterKey?.trim()) {
     const apiKey = keys.openrouterKey.trim();
     return {
       provider: "openrouter",
+      protocol: "openai",
       url: OPENROUTER_CHAT_URL,
       apiKey,
-      model: concreteModelSlug(descriptor),
+      model: concreteModelSlug(descriptor, keys),
       headers: {
         "Content-Type": "application/json",
         ...buildOpenRouterHeaders(apiKey),
@@ -94,27 +171,43 @@ export function resolveEndpointForDescriptor(
       descriptor,
     };
   }
-  if (descriptor.provider === "groq" && keys.groqKey?.trim()) {
-    const apiKey = keys.groqKey.trim();
+  if (descriptor.provider === "anthropic" && keys.anthropicKey?.trim()) {
+    const apiKey = keys.anthropicKey.trim();
     return {
-      provider: "groq",
-      url: GROQ_CHAT_URL,
+      provider: "anthropic",
+      protocol: "anthropic",
+      url: ANTHROPIC_CHAT_URL,
       apiKey,
-      model: concreteModelSlug(descriptor),
+      model: concreteModelSlug(descriptor, keys),
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
       },
       descriptor,
     };
   }
-  if (descriptor.provider === "gemini" && keys.geminiKey?.trim()) {
-    const apiKey = keys.geminiKey.trim();
+  if (descriptor.provider === "groq") return bearer("groq", GROQ_CHAT_URL, keys.groqKey);
+  if (descriptor.provider === "gemini") return bearer("gemini", GEMINI_CHAT_URL, keys.geminiKey);
+  if (descriptor.provider === "openai") return bearer("openai", OPENAI_CHAT_URL, keys.openaiKey);
+  if (descriptor.provider === "deepseek") return bearer("deepseek", DEEPSEEK_CHAT_URL, keys.deepseekKey);
+  if (descriptor.provider === "xai") return bearer("xai", XAI_CHAT_URL, keys.xaiKey);
+  if (descriptor.provider === "mistral") return bearer("mistral", MISTRAL_CHAT_URL, keys.mistralKey);
+  if (descriptor.provider === "together") return bearer("together", TOGETHER_CHAT_URL, keys.togetherKey);
+  if (descriptor.provider === "fireworks") return bearer("fireworks", FIREWORKS_CHAT_URL, keys.fireworksKey);
+  if (descriptor.provider === "perplexity") return bearer("perplexity", PERPLEXITY_CHAT_URL, keys.perplexityKey);
+  if (descriptor.provider === "cohere") return bearer("cohere", COHERE_CHAT_URL, keys.cohereKey);
+
+  if (descriptor.provider === "custom" && keys.customBaseUrl?.trim()) {
+    const base = keys.customBaseUrl.trim().replace(/\/+$/, "");
+    const chatUrl = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+    const apiKey = keys.customApiKey?.trim() || "local-none";
     return {
-      provider: "gemini",
-      url: GEMINI_CHAT_URL,
+      provider: "custom",
+      protocol: "openai",
+      url: chatUrl,
       apiKey,
-      model: concreteModelSlug(descriptor),
+      model: concreteModelSlug(descriptor, keys),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${apiKey}`,
@@ -123,6 +216,43 @@ export function resolveEndpointForDescriptor(
     };
   }
   return null;
+}
+
+export function buildProviderRequestPayload(
+  endpoint: ResolvedProviderEndpoint,
+  options: {
+    messages: GatewayCompletionMessage[];
+    stream: boolean;
+    maxTokens: number;
+    temperature: number;
+  },
+): Record<string, unknown> {
+  if (endpoint.protocol === "anthropic") {
+    const systemText = options.messages
+      .filter((m) => m.role === "system")
+      .map((m) => m.content)
+      .join("\n\n")
+      .trim();
+    const nonSystem = options.messages
+      .filter((m) => m.role !== "system")
+      .map((m) => ({ role: m.role, content: m.content }));
+    return {
+      model: endpoint.model,
+      max_tokens: options.maxTokens,
+      temperature: options.temperature,
+      stream: options.stream,
+      ...(systemText ? { system: systemText } : {}),
+      messages: nonSystem.length > 0 ? nonSystem : [{ role: "user", content: "Hello" }],
+    };
+  }
+
+  return {
+    model: endpoint.model,
+    stream: options.stream,
+    max_tokens: options.maxTokens,
+    temperature: options.temperature,
+    messages: options.messages,
+  };
 }
 
 export function resolveGatewayChain(options: {
@@ -136,8 +266,33 @@ export function resolveGatewayChain(options: {
   const catalog = options.catalog?.length ? [...options.catalog] : [...DEFAULT_MODEL_CATALOG];
   // Allow arbitrary OpenRouter vendor/model slugs supplied via Expert / custom selection
   if (
+    options.preferredModelId?.startsWith("custom:") &&
+    options.keys.customBaseUrl?.trim() &&
+    !catalog.some((m) => m.id === options.preferredModelId)
+  ) {
+    catalog.unshift({
+      id: options.preferredModelId,
+      provider: "custom",
+      label: options.preferredModelId,
+      tier: "balanced",
+      capabilities: {
+        streaming: true,
+        toolCalling: true,
+        structuredOutput: true,
+        vision: false,
+        reasoning: false,
+        contextWindow: 128_000,
+        maxOutputTokens: 8_192,
+      },
+      pricing: { promptPer1MUsd: 0, completionPer1MUsd: 0, isFreeTier: true },
+      available: true,
+      source: "curated_default",
+    });
+  } else if (
     options.preferredModelId?.includes("/") &&
     options.preferredModelId !== "tyc-local" &&
+    !options.preferredModelId.startsWith("ollama/") &&
+    !options.preferredModelId.startsWith("ollama:") &&
     options.keys.openrouterKey?.trim() &&
     !catalog.some((m) => m.id === options.preferredModelId)
   ) {
@@ -237,8 +392,9 @@ export async function executeGatewayCompletion(options: {
         attempts: 1,
       };
     }
-    // If Ollama call failed and cloud fallback keys are unavailable, return clean Ollama error
-    if (!options.keys.groqKey?.trim() && !options.keys.geminiKey?.trim() && !options.keys.openrouterKey?.trim()) {
+    // If Ollama call failed and no cloud fallback keys are configured, return clean Ollama error
+    const fallbackConfigured = configuredProvidersFromKeys({ ...options.keys, ollamaBaseUrl: undefined });
+    if (fallbackConfigured.size === 0) {
       return {
         ok: false,
         text: "",
@@ -278,8 +434,10 @@ export async function executeGatewayCompletion(options: {
 
   let attempts = 0;
   let lastError = "Model execution failed.";
+  let lastEndpoint = chain[0];
 
   for (const endpoint of chain) {
+    lastEndpoint = endpoint;
     for (let retry = 0; retry <= maxRetries; retry++) {
       attempts += 1;
       const ac = new AbortController();
@@ -289,13 +447,14 @@ export async function executeGatewayCompletion(options: {
           method: "POST",
           headers: endpoint.headers,
           signal: ac.signal,
-          body: JSON.stringify({
-            model: endpoint.model,
-            stream: false,
-            max_tokens: options.maxTokens ?? 2000,
-            temperature: options.temperature ?? 0.35,
-            messages: options.messages,
-          }),
+          body: JSON.stringify(
+            buildProviderRequestPayload(endpoint, {
+              messages: options.messages,
+              stream: false,
+              maxTokens: options.maxTokens ?? 2000,
+              temperature: options.temperature ?? 0.35,
+            }),
+          ),
         });
 
         if (!res.ok) {
@@ -306,6 +465,45 @@ export async function executeGatewayCompletion(options: {
             continue;
           }
           break;
+        }
+
+        if (endpoint.protocol === "anthropic") {
+          const payload = (await res.json()) as {
+            content?: { type?: string; text?: string; thinking?: string }[];
+            usage?: { input_tokens?: number; output_tokens?: number };
+          };
+          const blocks = payload?.content ?? [];
+          const text = blocks
+            .filter((b) => b.type === "text" && typeof b.text === "string")
+            .map((b) => b.text)
+            .join("");
+          const reasoning = blocks
+            .filter((b) => b.type === "thinking" && typeof b.thinking === "string")
+            .map((b) => b.thinking)
+            .join("") || undefined;
+          const hasProviderUsage =
+            typeof payload?.usage?.input_tokens === "number" &&
+            typeof payload?.usage?.output_tokens === "number";
+          const promptTokens =
+            typeof payload?.usage?.input_tokens === "number"
+              ? payload.usage.input_tokens
+              : Math.ceil(options.messages.map((m) => m.content.length).reduce((a, b) => a + b, 0) / 4);
+          const completionTokens =
+            typeof payload?.usage?.output_tokens === "number"
+              ? payload.usage.output_tokens
+              : Math.ceil(text.length / 4);
+          return {
+            ok: true,
+            text,
+            reasoning,
+            provider: endpoint.provider,
+            model: endpoint.descriptor.id,
+            promptTokens,
+            completionTokens,
+            usageSource: hasProviderUsage ? "provider" : "estimated",
+            estimatedCostUsd: estimateCostUsd(endpoint.descriptor.pricing, promptTokens, completionTokens),
+            attempts,
+          };
         }
 
         const payload = (await res.json()) as {
@@ -324,6 +522,9 @@ export async function executeGatewayCompletion(options: {
               ? msg.reasoning_content
               : undefined;
 
+        const hasProviderUsage =
+          typeof payload?.usage?.prompt_tokens === "number" &&
+          typeof payload?.usage?.completion_tokens === "number";
         const promptTokens =
           typeof payload?.usage?.prompt_tokens === "number"
             ? payload.usage.prompt_tokens
@@ -341,6 +542,7 @@ export async function executeGatewayCompletion(options: {
           model: endpoint.descriptor.id,
           promptTokens,
           completionTokens,
+          usageSource: hasProviderUsage ? "provider" : "estimated",
           estimatedCostUsd: estimateCostUsd(endpoint.descriptor.pricing, promptTokens, completionTokens),
           attempts,
         };
@@ -359,10 +561,11 @@ export async function executeGatewayCompletion(options: {
   return {
     ok: false,
     text: "",
-    provider: chain[0].provider,
-    model: chain[0].descriptor.id,
+    provider: lastEndpoint.provider,
+    model: lastEndpoint.descriptor.id,
     promptTokens: 0,
     completionTokens: 0,
+    usageSource: "estimated",
     estimatedCostUsd: 0,
     attempts,
     error: redactSecrets(lastError),

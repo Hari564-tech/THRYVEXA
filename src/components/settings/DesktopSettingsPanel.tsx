@@ -61,7 +61,7 @@ export function DesktopSettingsPanel() {
     const res = await switchDesktopWorkspaceFolder(chosen);
     if (res.ok) {
       useIdeStore.setState({ tabs: [], activeTabPath: null });
-      await useIdeStore.getState().loadTree();
+      await Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
       toast.success(`Opened workspace: ${res.path}`);
       await refreshInfo();
     } else if (res.error) {
@@ -271,7 +271,7 @@ export function DesktopSettingsPanel() {
                     void switchDesktopWorkspaceFolder(item.path).then(async (res) => {
                       if (res.ok) {
                         useIdeStore.setState({ tabs: [], activeTabPath: null });
-                        await useIdeStore.getState().loadTree();
+                        await Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
                         await refreshInfo();
                       }
                     })

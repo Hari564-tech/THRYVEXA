@@ -1,14 +1,19 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   ExternalLink,
   Eye,
+  FilePlus2,
+  KeyRound,
   Monitor,
   Play,
   RefreshCw,
   RotateCcw,
+  Server,
+  Settings,
   ShieldAlert,
   ShieldCheck,
   Smartphone,
@@ -17,6 +22,7 @@ import {
   Tablet,
   XCircle,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { findBot } from "@/lib/bots";
 import { useCrew } from "@/lib/crew-store";
@@ -28,6 +34,20 @@ import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { Markdown } from "../markdown";
 import { ThinkingTrace } from "../ThinkingTrace";
 import { NexusChatComposer } from "./NexusChatComposer";
+
+function extractTaggedFileBlocks(markdownText: string): Array<{ path: string; content: string }> {
+  const results: Array<{ path: string; content: string }> = [];
+  const regex = /```[a-zA-Z0-9_-]*:([^\s`\r\n]+)\r?\n([\s\S]*?)```/g;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(markdownText)) !== null) {
+    const cleanPath = match[1]?.trim().replace(/^\/+/, "");
+    const content = match[2] ?? "";
+    if (cleanPath && !cleanPath.includes("..") && results.length < 12) {
+      results.push({ path: cleanPath, content });
+    }
+  }
+  return results;
+}
 
 const SUB_TABS: { id: IntelligenceSubTab; label: string }[] = [
   { id: "chat", label: "Chat" },
@@ -59,7 +79,30 @@ export function RightIntelligencePanel() {
   const launchAutonomousRun = useIdeStore((s) => s.launchAutonomousRun);
   const decideRunApproval = useIdeStore((s) => s.decideRunApproval);
   const cancelAutonomousRun = useIdeStore((s) => s.cancelAutonomousRun);
+  const openSettingsSection = useTYC((s) => s.openSettingsSection);
   const { user } = useCurrentUserState();
+
+  const applyCodeBlocksToWorkspace = async (blocks: Array<{ path: string; content: string }>) => {
+    let applied = 0;
+    for (const blk of blocks) {
+      try {
+        const res = await fetch("/api/ide-files", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "write", path: blk.path, content: blk.content }),
+        });
+        if (res.ok) applied += 1;
+      } catch {
+        /* ignore single block error */
+      }
+    }
+    if (applied > 0) {
+      await Promise.all([useIdeStore.getState().loadTree(), useIdeStore.getState().loadStatus()]);
+      toast.success(`Applied ${applied} file(s) to workspace`);
+    } else {
+      toast.error("Could not write file(s) to workspace");
+    }
+  };
 
   const [goalInput, setGoalInput] = useState("");
   useEffect(() => {
@@ -151,14 +194,16 @@ export function RightIntelligencePanel() {
                       <span>{findBot(activeBot).name} · Assistant Channel</span>
                     </div>
                     <p className="text-xs leading-relaxed text-mist">
-                      Ask a question, explain an open file, or generate code/HTML using configured server models
-                      (Groq / Gemini) with automatic local fallback. Multi-agent server DAG execution streams live in Plan/Activity.
+                      Ask a question, explain an open file, or generate and write real workspace files using your connected
+                      provider (OpenRouter BYOK, Groq, Gemini, or local Ollama). Build mode invokes the 15-agent DAG to write
+                      and verify files directly on disk.
                     </p>
                   </div>
                 ) : (
                   activeConvo.messages.map((m, idx) => {
                     const isLastAssistant =
                       m.role === "assistant" && idx === activeConvo.messages.length - 1 && !m.streaming && !isThinking;
+                    const taggedBlocks = !m.streaming && m.content ? extractTaggedFileBlocks(m.content) : [];
                     return (
                       <div key={m.id} className="space-y-1.5">
                         <div className="flex items-center justify-between text-[11px] text-dim">
@@ -192,13 +237,59 @@ export function RightIntelligencePanel() {
                                 <span>{thinkingPhase || "Streaming response"}</span>
                               </div>
                             ) : null}
+                            {m.error ? (
+                              <div className="rounded-xl border border-danger/35 bg-danger/10 p-2.5 text-[11px] text-ink">
+                                <div className="flex items-start gap-1.5">
+                                  <AlertCircle className="mt-0.5 size-3.5 shrink-0 text-danger" />
+                                  <div className="min-w-0 flex-1 space-y-2">
+                                    <p className="font-medium">{m.error}</p>
+                                    <div className="flex flex-wrap gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => openSettingsSection("api-keys")}
+                                        className="inline-flex h-6 items-center gap-1 rounded bg-accent px-2 text-[10px] font-medium text-accent-fg"
+                                      >
+                                        <KeyRound className="size-2.5" />
+                                        Connect OpenRouter
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openSettingsSection("ollama")}
+                                        className="inline-flex h-6 items-center gap-1 rounded border border-line bg-panel px-2 text-[10px] text-ink"
+                                      >
+                                        <Server className="size-2.5 text-accent" />
+                                        Connect Ollama
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openSettingsSection("providers")}
+                                        className="inline-flex h-6 items-center gap-1 rounded border border-line bg-panel px-2 text-[10px] text-mist"
+                                      >
+                                        <Settings className="size-2.5" />
+                                        Model Settings
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : null}
                             <ThinkingTrace
                               reasoning={m.reasoning}
                               streaming={Boolean(m.streaming)}
                               durationMs={m.reasoningMs}
                               phase={thinkingPhase}
                             />
-                            <Markdown content={m.content || (m.streaming ? "…" : "")} caret={Boolean(m.streaming)} />
+                            {m.content ? <Markdown content={m.content} caret={Boolean(m.streaming)} /> : m.streaming ? <Markdown content="…" caret /> : null}
+                            {taggedBlocks.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => void applyCodeBlocksToWorkspace(taggedBlocks)}
+                                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-medium text-accent hover:bg-accent/20"
+                              >
+                                <FilePlus2 className="size-3.5" />
+                                Apply {taggedBlocks.length} file(s) to workspace
+                              </button>
+                            ) : null}
                           </div>
                         )}
                       </div>
@@ -210,9 +301,13 @@ export function RightIntelligencePanel() {
               <div className="shrink-0 border-t border-line p-2.5">
                 <NexusChatComposer
                   compact
-                  isStreaming={isThinking}
+                  isStreaming={isThinking || orchestrating}
                   onStop={() => stopGeneration()}
                   onSend={async ({ text, chatMode, agentId, attachments }) => {
+                    if (chatMode === "build" && user && !user.isDevFallback) {
+                      await launchAutonomousRun(text, useTYC.getState().model);
+                      return;
+                    }
                     await sendPrompt(text, { chatMode, agentId, attachments });
                   }}
                 />

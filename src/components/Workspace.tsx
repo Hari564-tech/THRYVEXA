@@ -34,6 +34,7 @@ import { DeployReadinessPanel } from "./ide/DeployReadinessPanel";
 import { DesktopOnboardingAndEvents } from "./ide/DesktopOnboardingAndEvents";
 import { GitSyncPanel } from "./ide/GitSyncPanel";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
+import { McpManagementView } from "./ide/McpManagementView";
 import { TopNav } from "./ide/TopNav";
 import { WorkspaceAuthGate } from "./ide/WorkspaceAuthGate";
 
@@ -173,6 +174,7 @@ export function Workspace() {
             </div>
           </div>
         )}
+        {view === "mcp" && <McpManagementView />}
         {view === "analytics" && <AnalyticsView />}
       </div>
 

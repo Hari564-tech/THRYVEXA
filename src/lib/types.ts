@@ -18,6 +18,7 @@ export const APP_VIEWS = [
   "testing",
   "deployment",
   "analytics",
+  "mcp",
 ] as const;
 
 export type AppView = (typeof APP_VIEWS)[number];
@@ -41,6 +42,16 @@ export type Message = {
   reasoning?: string;
   reasoningMs?: number;
   siteHtml?: string;
+  error?: string;
+  errorCode?: string;
+  provider?: string;
+  model?: string;
+  usage?: {
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    source: "provider" | "estimated";
+  };
 };
 
 export type Conversation = {

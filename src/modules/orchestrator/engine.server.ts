@@ -63,6 +63,8 @@ export interface OrchestrateOptions {
   onEvent?: (ev: StreamEvent) => void;
   signal?: AbortSignal;
   autoExecute?: boolean;
+  maxConcurrency?: number;
+  taskTimeoutMs?: number;
 }
 
 const APPROVAL_KEYWORDS = /\b(deploy|push|publish|npm install|delete|drop table|migrate production)\b/i;
@@ -353,16 +355,48 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
     );
   }
 
-  const parsedPlan = supervisorReply.ok ? extractJsonPayload(supervisorReply.text) : null;
+  if (!supervisorReply.ok) {
+    const errDetail = redactSecrets(
+      supervisorReply.error ||
+        "THRYVEXA AI is not configured yet. Connect an AI provider or local Ollama model to start generating code.",
+    );
+    const failEv = await appendExecutionEvent(
+      {
+        runId: run.id,
+        projectId: opts.projectId,
+        agentId: "supervisor",
+        eventType: "run.failed",
+        summary: `Supervisor aborted: ${errDetail}`,
+        payload: {
+          provider: supervisorReply.provider,
+          model: supervisorReply.model,
+        },
+      },
+      sql,
+    );
+    await updateRunState(
+      run.id,
+      {
+        status: "failed",
+        usedIterations: 1,
+        errorMessage: errDetail,
+        completed: true,
+      },
+      sql,
+    );
+    const failedSnap = await getRunSnapshotForUser(opts.user.id, run.id, sql);
+    emit({ type: "run.failed", runId: run.id, event: failEv, snapshot: failedSnap, detail: errDetail });
+    return failedSnap;
+  }
+
+  const parsedPlan = extractJsonPayload(supervisorReply.text);
   const plannedTasks = normalizePlannedTasks(run.id, parsedPlan, opts.instruction);
   const savedTasks = await savePlannedTasks(run.id, opts.projectId, plannedTasks, sql);
 
   const planSummary =
     typeof parsedPlan?.planSummary === "string" && parsedPlan.planSummary.trim()
       ? redactSecrets(parsedPlan.planSummary.trim())
-      : supervisorReply.ok
-        ? "Supervisor generated execution DAG."
-        : redactSecrets(supervisorReply.error || "Supervisor initialized local fallback DAG.");
+      : "Supervisor generated execution DAG.";
 
   const plannedEv = await appendExecutionEvent(
     {
@@ -411,6 +445,8 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
     fetchImpl: opts.fetchImpl,
     onEvent: opts.onEvent,
     signal: opts.signal,
+    maxConcurrency: opts.maxConcurrency,
+    taskTimeoutMs: opts.taskTimeoutMs,
     requiresApprovalTaskIds: new Set(
       [...approvalMap.entries()].filter(([, req]) => req).map(([id]) => id),
     ),
@@ -432,6 +468,8 @@ export async function continueAutonomousExecution(opts: {
   signal?: AbortSignal;
   approvedTaskIds?: ReadonlySet<string>;
   requiresApprovalTaskIds?: ReadonlySet<string>;
+  maxConcurrency?: number;
+  taskTimeoutMs?: number;
 }): Promise<AgentRunSnapshot> {
   const sql = opts.sqlOverride;
   const workspaceRoot = opts.workspaceRoot ?? process.cwd();
@@ -488,7 +526,8 @@ export async function continueAutonomousExecution(opts: {
     const activeTasks = tasks.filter((t) => t.status === "pending" || t.status === "ready");
     if (activeTasks.length === 0) break;
 
-    const { runnable, haltedReason } = scheduleReadyTasks(tasks, budget, 3);
+    const maxParallel = Math.min(Math.max(opts.maxConcurrency ?? 3, 1), 5);
+    const { runnable, haltedReason } = scheduleReadyTasks(tasks, budget, maxParallel);
     if (haltedReason) {
       await updateRunState(run.id, { status: "paused", errorMessage: haltedReason }, sql);
       const pauseEv = await appendExecutionEvent(
@@ -650,6 +689,7 @@ export async function continueAutonomousExecution(opts: {
           keys: opts.keys,
           maxTokens: canProposeFiles ? 4800 : 2800,
           temperature: 0.3,
+          timeoutMs: Math.min(Math.max(opts.taskTimeoutMs ?? 45_000, 10_000), 600_000),
           fetchImpl: opts.fetchImpl,
         });
 
@@ -701,7 +741,7 @@ export async function continueAutonomousExecution(opts: {
         const writeErrors: string[] = [];
 
         if (canProposeFiles && Array.isArray(parsedAction?.files)) {
-          const candidates = parsedAction.files.slice(0, 4);
+          const candidates = parsedAction.files.slice(0, 12);
           for (const item of candidates) {
             if (!item || typeof item !== "object") continue;
             const fileObj = item as { path?: unknown; content?: unknown };
@@ -784,11 +824,21 @@ export async function continueAutonomousExecution(opts: {
           .join("\n");
         const safeSummary = redactSecrets([baseText, extraNotes].filter(Boolean).join("\n\n")).slice(0, 4000);
 
-        if (verifyPassed === false) {
+        const expectedDiskWrites =
+          canProposeFiles &&
+          task.writePaths.length > 0 &&
+          task.assignedAgent !== "architect" &&
+          writtenFiles.length === 0;
+
+        if (verifyPassed === false || expectedDiskWrites) {
+          const failMsg =
+            verifyPassed === false
+              ? verifyRunSummary
+              : writeErrors[0] || "Implementation agent did not write any requested files to workspace.";
           task.status = "failed";
           task.verificationStage = "failed";
           task.resultSummary = safeSummary;
-          task.error = verifyRunSummary;
+          task.error = failMsg;
           await updateTaskState(
             task.id,
             { status: "failed", verificationStage: "failed", resultSummary: safeSummary, error: task.error },
@@ -801,7 +851,7 @@ export async function continueAutonomousExecution(opts: {
               projectId: run.projectId,
               agentId: task.assignedAgent,
               eventType: "task.failed",
-              summary: `${agent.name} verification failed: ${verifyRunSummary}`,
+              summary: `${agent.name} failed: ${failMsg}`,
             },
             sql,
           );

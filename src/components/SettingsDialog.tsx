@@ -1,26 +1,16 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import {
   Bot,
-  Bug,
-  Calendar,
   Check,
-  CircleDot,
   Cpu,
-  CreditCard,
   Eye,
   EyeOff,
-  FileText,
-  Folder,
   FolderGit2,
-  GitBranch,
-  Hash,
   KeyRound,
   Lock,
-  Mail,
   MessagesSquare,
   Monitor,
   Palette,
-  PenTool,
   Plus,
   RefreshCw,
   Rocket,
@@ -32,7 +22,6 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,6 +40,7 @@ import {
 } from "@/components/settings/SettingsSectionsV2";
 import { OllamaSettingsPanel } from "@/components/settings/OllamaSettingsPanel";
 import { DesktopSettingsPanel } from "@/components/settings/DesktopSettingsPanel";
+import { ConnectorsHubPanel } from "@/components/settings/ConnectorsHubPanel";
 import {
   APP_CATALOG,
   DATADOG_SITES,
@@ -85,26 +75,18 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
-const APP_ICONS: Record<AppId, LucideIcon> = {
-  github: GitBranch,
-  slack: Hash,
-  notion: FileText,
-  linear: CircleDot,
-  gmail: Mail,
-  calendar: Calendar,
-  drive: Folder,
-  figma: PenTool,
-  sentry: Bug,
-  vercel: Rocket,
-  stripe: CreditCard,
-  discord: MessagesSquare,
-};
-
 export function SettingsDialog() {
   const open = useTYC((s) => s.settingsOpen);
   const setOpen = useTYC((s) => s.setSettingsOpen);
+  const requestedSection = useTYC((s) => s.settingsSection);
   const [section, setSection] = useState<SectionId>("general");
   const titleId = useId();
+
+  useEffect(() => {
+    if (open && requestedSection && SECTIONS.some((s) => s.id === requestedSection)) {
+      setSection(requestedSection as SectionId);
+    }
+  }, [open, requestedSection]);
 
   useEffect(() => {
     if (!open) return;
@@ -255,7 +237,14 @@ function GeneralSection({ onClose }: { onClose: () => void }) {
       />
       <div className="grid gap-3 sm:grid-cols-2">
         <Stat label="Active model" value={findModel(model).name} />
-        <Stat label="Session usage" value={`${formatCompact(tokensUsed)} tokens · ${lastLatency.toFixed(1)}s`} />
+        <Stat
+          label="Session usage"
+          value={
+            tokensUsed > 0 || lastLatency !== null
+              ? `${formatCompact(tokensUsed)} tokens · ${lastLatency !== null ? `${lastLatency.toFixed(2)}s` : "Latency unavailable"}`
+              : "Usage unavailable"
+          }
+        />
       </div>
       <CoreStatus />
       <GeneralPreferencesBlock />
@@ -342,65 +331,7 @@ function CoreStatus() {
 }
 
 function AppsSection() {
-  const apps = useIntegrations((s) => s.apps);
-  const toggleApp = useIntegrations((s) => s.toggleApp);
-  const setApps = useIntegrations((s) => s.setApps);
-  const allOn = apps.length === APP_CATALOG.length;
-
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <SectionIntro
-          title="Linked apps"
-          body="These names are context for the crew and for Datadog tags. They are not logins. No API key is required to link an app."
-        />
-        <div className="flex shrink-0 gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={allOn}
-            onClick={() => {
-              setApps([...ALL_APP_IDS]);
-              toast.success("All apps linked to TYC AI");
-            }}
-          >
-            Connect all
-          </Button>
-          <Button variant="subtle" size="sm" disabled={apps.length === 0} onClick={() => setApps([])}>
-            Clear
-          </Button>
-        </div>
-      </div>
-      <ul className="grid gap-2 sm:grid-cols-2">
-        {APP_CATALOG.map((app) => {
-          const on = apps.includes(app.id);
-          const Icon = APP_ICONS[app.id];
-          return (
-            <li key={app.id}>
-              <button
-                type="button"
-                aria-pressed={on}
-                onClick={() => toggleApp(app.id)}
-                className={cn(
-                  "flex w-full items-center gap-3 rounded-2xl border px-3 py-3 text-left",
-                  on ? "border-line bg-raised" : "border-line bg-void hover:bg-raised",
-                )}
-              >
-                <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-panel text-ink">
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{app.name}</span>
-                  <span className="block truncate text-xs text-mist">{app.detail}</span>
-                </span>
-                <span className={cn("text-xs", on ? "text-ok" : "text-dim")}>{on ? "Linked" : "Off"}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
+  return <ConnectorsHubPanel />;
 }
 
 function McpSection() {

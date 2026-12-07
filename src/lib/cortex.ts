@@ -1,6 +1,6 @@
-import { findBot } from "./bots";
-import { wantsWebsite } from "./parse-site";
-import type { Mode, ToolFlags } from "./types";
+import { findBot } from "./bots.ts";
+import { wantsWebsite } from "./parse-site.ts";
+import type { Mode, ToolFlags } from "./types.ts";
 
 export type CortexTurn = { role: "user" | "assistant"; content: string };
 
@@ -601,11 +601,11 @@ function renderSite(question: string) {
 </html>`;
 }
 
-function siteTitle(question: string) {
+export function siteTitle(question: string) {
   const named = question.match(/\b(?:called|named|for)\s+([A-Z][\w&.\- ]{2,40})/);
   if (named) return named[1].trim().replace(/[.,]$/, "");
   const words = question
-    .replace(/build|make|create|design|a|an|the|complete|one-page|website|landing page|homepage|for|me|please/gi, " ")
+    .replace(/\b(?:build|make|create|design|a|an|the|complete|one-page|website|landing page|homepage|for|me|please)\b/gi, " ")
     .replace(/[^a-z0-9\s]/gi, " ")
     .trim()
     .split(/\s+/)

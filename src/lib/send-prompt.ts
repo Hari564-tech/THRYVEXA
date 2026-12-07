@@ -1,13 +1,13 @@
-import { streamChat, type ChatAttachmentPayload } from "./ai-client";
+import { ChatRequestError, streamChat, type ChatAttachmentPayload } from "./ai-client";
 import { findBot } from "./bots";
-import { answerLocally, isSocial, type CortexInput } from "./cortex";
 import { useCrew } from "./crew-store";
 import { currentWorkspaceBrief } from "./integrations-store";
-import { extractHtml, siteTitleFrom, wantsWebsite } from "./parse-site";
+import { extractHtml, siteTitleFrom } from "./parse-site";
 import { useTYC } from "./store";
 import { toast } from "sonner";
 
 let activeAbort: AbortController | null = null;
+const lastPromptByConversation = new Map<string, SendPromptOptions>();
 
 function startPhases() {
   const bot = findBot(useTYC.getState().activeBot);
@@ -30,31 +30,6 @@ function maybeLivePreview(conversationId: string, assistantId: string, prompt: s
   const html = extractHtml(content);
   if (!html) return;
   store.setPreview(html, siteTitleFrom(html, prompt));
-}
-
-function localInputFrom(history: CortexInput["messages"]): CortexInput {
-  const store = useTYC.getState();
-  return {
-    messages: history,
-    mode: store.mode,
-    tools: store.tools,
-    botId: store.activeBot,
-    workspace: currentWorkspaceBrief(),
-  };
-}
-
-function deliverLocal(
-  conversationId: string,
-  assistantId: string,
-  input: CortexInput,
-  started: number,
-) {
-  const answer = answerLocally(input);
-  if (answer.reasoning) {
-    useTYC.getState().appendReasoning(conversationId, assistantId, answer.reasoning);
-  }
-  useTYC.getState().finishAssistant(conversationId, assistantId, answer.text);
-  useTYC.getState().recordUsage(Math.ceil(answer.text.length / 4), (performance.now() - started) / 1000);
 }
 
 export function stopGeneration() {
@@ -81,21 +56,14 @@ export interface SendPromptOptions {
 async function runTurn(opts: {
   conversationId: string;
   assistantId: string;
-  history: CortexInput["messages"];
+  history: { role: "user" | "assistant"; content: string }[];
   userContent: string;
   started: number;
   promptOpts?: SendPromptOptions;
 }) {
-  const input = localInputFrom(opts.history);
-  if (isSocial(opts.userContent)) {
-    deliverLocal(opts.conversationId, opts.assistantId, input, opts.started);
-    return;
-  }
-
   const abort = new AbortController();
   activeAbort = abort;
   let timedOut = false;
-  let saw = false;
   let idle = 0;
   const arm = (ms: number) => {
     window.clearTimeout(idle);
@@ -104,10 +72,10 @@ async function runTurn(opts: {
       abort.abort();
     }, ms);
   };
-  arm(16000);
+  arm(30000);
 
   try {
-    const { text, tokens } = await streamChat({
+    const res = await streamChat({
       messages: opts.history,
       mode: useTYC.getState().mode,
       chatMode: opts.promptOpts?.chatMode,
@@ -119,15 +87,13 @@ async function runTurn(opts: {
       workspace: currentWorkspaceBrief(),
       signal: abort.signal,
       onDelta: (chunk) => {
-        saw = true;
-        arm(20000);
+        arm(30000);
         useTYC.getState().setThinkingPhase("Writing");
         useTYC.getState().appendAssistant(opts.conversationId, opts.assistantId, chunk);
         maybeLivePreview(opts.conversationId, opts.assistantId, opts.userContent);
       },
       onReasoning: (chunk) => {
-        saw = true;
-        arm(20000);
+        arm(30000);
         useTYC.getState().appendReasoning(opts.conversationId, opts.assistantId, chunk);
       },
       onStatus: (phase) => {
@@ -141,19 +107,43 @@ async function runTurn(opts: {
       useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId);
       return;
     }
-    if (!text || (timedOut && !saw)) {
-      deliverLocal(opts.conversationId, opts.assistantId, input, opts.started);
+    if (!res.text) {
+      useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId, "", {
+        error: timedOut
+          ? "AI provider timed out before returning a response."
+          : "The connected model returned an empty response.",
+        errorCode: timedOut ? "TIMEOUT" : "EMPTY_RESPONSE",
+      });
       return;
     }
-    useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId, text);
-    useTYC.getState().recordUsage(tokens, (performance.now() - opts.started) / 1000);
-  } catch {
+    useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId, res.text, {
+      provider: res.provider,
+      model: res.model,
+      usage: {
+        promptTokens: res.promptTokens,
+        completionTokens: res.completionTokens,
+        totalTokens: res.tokens,
+        source: res.usageSource,
+      },
+    });
+    if (res.tokens > 0) {
+      useTYC.getState().recordUsage(res.tokens, (performance.now() - opts.started) / 1000, res.usageSource);
+    }
+  } catch (err) {
     window.clearTimeout(idle);
     if (abort.signal.aborted && !timedOut) {
       useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId);
       return;
     }
-    deliverLocal(opts.conversationId, opts.assistantId, input, opts.started);
+    const message =
+      err instanceof Error && err.message
+        ? err.message
+        : "THRYVEXA AI failed to reach a configured provider.";
+    const code = err instanceof ChatRequestError ? err.code : timedOut ? "TIMEOUT" : "PROVIDER_ERROR";
+    useTYC.getState().finishAssistant(opts.conversationId, opts.assistantId, "", {
+      error: message,
+      errorCode: code,
+    });
   } finally {
     window.clearTimeout(idle);
     if (activeAbort === abort) activeAbort = null;
@@ -187,11 +177,10 @@ export async function sendPrompt(content: string, promptOpts?: SendPromptOptions
   }
 
   store = useTYC.getState();
-  if (wantsWebsite(text) && !store.tools.build) {
-    store.setTool("build", true);
-  }
-
   const { conversationId, assistantId } = store.addUserMessage(text);
+  if (promptOpts) {
+    lastPromptByConversation.set(conversationId, promptOpts);
+  }
   const started = performance.now();
   const timer = startPhases();
   try {
@@ -229,6 +218,7 @@ export async function regenerateLast() {
       history,
       userContent: result.userContent,
       started,
+      promptOpts: lastPromptByConversation.get(result.conversationId),
     });
   } finally {
     clearInterval(timer);

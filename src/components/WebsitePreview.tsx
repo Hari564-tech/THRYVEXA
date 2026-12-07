@@ -40,7 +40,7 @@ export function WebsitePreview() {
   };
 
   return (
-    <aside className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-line bg-panel md:w-[46%] xl:w-[540px]">
+    <aside className="flex h-full min-h-0 w-full shrink-0 flex-col border-l border-line bg-panel md:w-[44%] xl:w-[min(36vw,440px)] 2xl:w-[500px]">
       <div className="flex h-12 items-center justify-between gap-2 border-b border-line px-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="min-w-0 max-w-[140px] truncate text-sm font-semibold">{title}</div>

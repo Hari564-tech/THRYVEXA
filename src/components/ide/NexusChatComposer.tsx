@@ -87,6 +87,12 @@ export function NexusChatComposer({
 
   const [text, setText] = useState("");
   const [chatMode, setChatMode] = useState<IdeChatMode>(defaultMode || "agent");
+
+  useEffect(() => {
+    if (defaultMode) {
+      setChatMode(defaultMode);
+    }
+  }, [defaultMode]);
   const [agentId, setAgentId] = useState<string>("supervisor");
   const [includeActiveFile, setIncludeActiveFile] = useState(true);
   const [attachments, setAttachments] = useState<ChatAttachmentPayload[]>([]);
@@ -213,8 +219,23 @@ export function NexusChatComposer({
       setAttachments((prev) =>
         prev.some((a) => a.name === m.id)
           ? prev
-          : [...prev, { kind: "file" as const, name: m.id, content: `Mentioned workspace path: ${m.id}` }].slice(0, 6),
+          : [...prev, { kind: "file" as const, name: m.id, content: `Loading workspace file ${m.id}...` }].slice(0, 6),
       );
+      void fetch(`/api/ide-files?action=read&path=${encodeURIComponent(m.id)}`)
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = (await res.json()) as { ok?: boolean; file?: { content?: string } };
+          return data.ok && typeof data.file?.content === "string" ? data.file.content : null;
+        })
+        .then((content) => {
+          if (content === null) return;
+          setAttachments((prev) =>
+            prev.map((a) =>
+              a.name === m.id ? { ...a, content: content.slice(0, 6000) } : a,
+            ),
+          );
+        })
+        .catch(() => {});
     }
     textareaRef.current?.focus();
   };
