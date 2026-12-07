@@ -228,6 +228,16 @@ async function main() {
       },
     });
     const chatNoKeyText = await chatNoKeyRes.text();
+    const workspaceAgentNoKeyRes = await apiReq.post(`${baseOrigin}/api/chat`, {
+      data: {
+        mode: "chat",
+        chatMode: "agent",
+        workspaceAgent: true,
+        agentId: "veda",
+        messages: [{ role: "user", content: "Inspect this folder and summarize package files" }],
+      },
+    });
+    const workspaceAgentNoKeyText = await workspaceAgentNoKeyRes.text();
     const blockedCurlRes = await apiReq.post(`${baseOrigin}/api/runner`, {
       data: { command: "curl https://example.com" },
     });
@@ -280,9 +290,12 @@ async function main() {
     });
 
     const aiOfflineOk = chatNoKeyRes.status() === 503 && chatNoKeyText.includes("THRYVEXA AI is not configured");
+    const wsAgentOfflineOk =
+      workspaceAgentNoKeyRes.status() === 503 && workspaceAgentNoKeyText.includes("THRYVEXA AI is not configured");
     const blockedCurlStatus = blockedCurlRes.status();
     assert.equal(readinessProbes.tokens, 0, `Expected 0 initial tokens, got ${readinessProbes.tokens}`);
     assert.equal(aiOfflineOk, true, "Expected /api/chat without credentials to return honest 503 AI_NOT_CONFIGURED");
+    assert.equal(wsAgentOfflineOk, true, "Expected workspaceAgent /api/chat without credentials to return honest 503 AI_NOT_CONFIGURED");
     assert.equal(readinessProbes.qaProbeOk, true, "Expected /api/browser-qa capability check to succeed");
     assert.equal(readinessProbes.qaAvailable, true, "Expected /api/browser-qa to locate Chromium/Edge/Chrome in packaged runtime");
     assert.equal(
@@ -322,6 +335,8 @@ async function main() {
       });
     }
     await win1.getByTitle("Workspace", { exact: true }).first().click();
+    await win1.getByText("Antigravity Workspace Agent").first().waitFor({ state: "visible", timeout: 10_000 });
+    await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-1c-workspace.png") });
 
     // Open Settings -> About THRYVEXA tab & Desktop & Updates tab
     await win1.getByRole("button", { name: "Settings" }).first().click();

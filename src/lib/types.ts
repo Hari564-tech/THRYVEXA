@@ -31,6 +31,20 @@ export type ToolFlags = {
 
 export type ChatRole = "user" | "assistant";
 
+export type AgentStepRecord = {
+  id: string;
+  tool: string;
+  status: "running" | "done" | "error";
+  path?: string;
+  summary: string;
+  diffPreview?: string;
+};
+
+export type ChangedFileRecord = {
+  path: string;
+  op: "create" | "edit" | "write" | "delete";
+};
+
 export type Message = {
   id: string;
   role: ChatRole;
@@ -41,6 +55,8 @@ export type Message = {
   streaming?: boolean;
   reasoning?: string;
   reasoningMs?: number;
+  agentSteps?: AgentStepRecord[];
+  changedFiles?: ChangedFileRecord[];
   siteHtml?: string;
   error?: string;
   errorCode?: string;

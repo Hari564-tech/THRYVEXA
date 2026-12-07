@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Copy, ExternalLink, KeyRound, Mail, RefreshC
 import { toast } from "sonner";
 import type { Message } from "@/lib/types";
 import { findBot } from "@/lib/bots";
+import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
 import { regenerateLast } from "@/lib/send-prompt";
 import { extractHtml, siteTitleFrom, stripSiteFence } from "@/lib/parse-site";
@@ -175,6 +176,35 @@ export function ChatMessage({
               </div>
             </div>
           </div>
+        </div>
+      ) : null}
+      {message.agentSteps && message.agentSteps.length > 0 ? (
+        <div className="my-2 space-y-1 rounded-xl border border-line bg-panel p-2.5 text-xs">
+          <div className="flex items-center justify-between text-[10px] font-mono text-dim uppercase">
+            <span>Workspace Agent Activity ({message.agentSteps.length})</span>
+            {message.changedFiles && message.changedFiles.length > 0 ? (
+              <span className="text-ok">
+                {message.changedFiles.length} file{message.changedFiles.length === 1 ? "" : "s"} modified on disk
+              </span>
+            ) : null}
+          </div>
+          {message.agentSteps.map((step) => (
+            <div key={step.id} className="flex items-center justify-between gap-2 text-[11px]">
+              <span className={cn("truncate", step.status === "error" ? "text-danger" : "text-mist")}>
+                <span className="mr-1.5 font-mono text-[10px] text-accent">[{step.tool}]</span>
+                {step.summary}
+              </span>
+              {step.path && step.path !== "." ? (
+                <button
+                  type="button"
+                  onClick={() => void useIdeStore.getState().openFile(step.path!)}
+                  className="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[10px] text-mist hover:text-ink"
+                >
+                  Open
+                </button>
+              ) : null}
+            </div>
+          ))}
         </div>
       ) : null}
       {site.text ? <Markdown content={site.text} caret={Boolean(message.streaming) && !site.building} /> : null}

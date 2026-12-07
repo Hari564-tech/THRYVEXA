@@ -1,6 +1,7 @@
 import { ChatRequestError, streamChat, type ChatAttachmentPayload } from "./ai-client";
 import { findBot } from "./bots";
 import { useCrew } from "./crew-store";
+import { useIdeStore } from "./ide-store";
 import { currentWorkspaceBrief } from "./integrations-store";
 import { extractHtml, siteTitleFrom } from "./parse-site";
 import { useTYC } from "./store";
@@ -49,6 +50,8 @@ export function stopGeneration() {
 
 export interface SendPromptOptions {
   chatMode?: "ask" | "plan" | "build" | "debug" | "review" | "agent";
+  workspaceAgent?: boolean;
+  projectId?: string;
   agentId?: string;
   attachments?: ChatAttachmentPayload[];
 }
@@ -65,6 +68,7 @@ async function runTurn(opts: {
   activeAbort = abort;
   let timedOut = false;
   let idle = 0;
+  const idleLimit = opts.promptOpts?.workspaceAgent ? 90_000 : 30_000;
   const arm = (ms: number) => {
     window.clearTimeout(idle);
     idle = window.setTimeout(() => {
@@ -72,13 +76,15 @@ async function runTurn(opts: {
       abort.abort();
     }, ms);
   };
-  arm(30000);
+  arm(idleLimit);
 
   try {
     const res = await streamChat({
       messages: opts.history,
       mode: useTYC.getState().mode,
       chatMode: opts.promptOpts?.chatMode,
+      workspaceAgent: opts.promptOpts?.workspaceAgent,
+      projectId: opts.promptOpts?.projectId,
       agentId: opts.promptOpts?.agentId,
       attachments: opts.promptOpts?.attachments,
       tools: useTYC.getState().tools,
@@ -87,19 +93,29 @@ async function runTurn(opts: {
       workspace: currentWorkspaceBrief(),
       signal: abort.signal,
       onDelta: (chunk) => {
-        arm(30000);
+        arm(idleLimit);
         useTYC.getState().setThinkingPhase("Writing");
         useTYC.getState().appendAssistant(opts.conversationId, opts.assistantId, chunk);
         maybeLivePreview(opts.conversationId, opts.assistantId, opts.userContent);
       },
       onReasoning: (chunk) => {
-        arm(30000);
+        arm(idleLimit);
         useTYC.getState().appendReasoning(opts.conversationId, opts.assistantId, chunk);
       },
       onStatus: (phase) => {
+        arm(idleLimit);
         if (useTYC.getState().thinkingPhase !== "Writing") {
           useTYC.getState().setThinkingPhase(phase);
         }
+      },
+      onAgentStep: (step) => {
+        arm(idleLimit);
+        useTYC.getState().upsertAgentStep(opts.conversationId, opts.assistantId, step);
+        useTYC.getState().setThinkingPhase(step.summary);
+      },
+      onWorkspaceChanged: (files) => {
+        useTYC.getState().setChangedFiles(opts.conversationId, opts.assistantId, files);
+        void useIdeStore.getState().syncWorkspaceAfterAgent(files);
       },
     });
     window.clearTimeout(idle);

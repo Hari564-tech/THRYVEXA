@@ -4,7 +4,17 @@ import { findBot, isBotId, type BotId } from "./bots";
 import { ALLOWED_MODEL_IDS, DEFAULT_MODEL } from "./models";
 import { extractHtml, siteTitleFrom } from "./parse-site";
 import { SEED_CONVERSATIONS, SEED_SITES } from "./sample-data";
-import { APP_VIEWS, type AppView, type Conversation, type Message, type Mode, type SavedSite, type ToolFlags } from "./types";
+import {
+  APP_VIEWS,
+  type AgentStepRecord,
+  type AppView,
+  type ChangedFileRecord,
+  type Conversation,
+  type Message,
+  type Mode,
+  type SavedSite,
+  type ToolFlags,
+} from "./types";
 import { uid } from "./utils";
 
 type TYCState = {
@@ -50,6 +60,8 @@ type TYCState = {
   addUserMessage: (content: string) => { conversationId: string; assistantId: string };
   appendAssistant: (conversationId: string, assistantId: string, chunk: string) => void;
   appendReasoning: (conversationId: string, assistantId: string, chunk: string) => void;
+  upsertAgentStep: (conversationId: string, assistantId: string, step: AgentStepRecord) => void;
+  setChangedFiles: (conversationId: string, assistantId: string, files: ChangedFileRecord[]) => void;
   finishAssistant: (
     conversationId: string,
     assistantId: string,
@@ -245,7 +257,7 @@ export const useTYC = create<TYCState>()(
           set({
             conversations: [convo, ...conversations],
             activeId: conversationId,
-            view: "home",
+            view: get().view === "ide" ? "ide" : "home",
             isThinking: true,
             thinkingStartedAt: Date.now(),
             thinkingPhase: phase,
@@ -294,6 +306,41 @@ export const useTYC = create<TYCState>()(
                   ...c,
                   messages: c.messages.map((m) =>
                     m.id === assistantId ? { ...m, reasoning: (m.reasoning ?? "") + chunk } : m,
+                  ),
+                },
+          ),
+        });
+      },
+      upsertAgentStep: (conversationId, assistantId, step) => {
+        set({
+          conversations: get().conversations.map((c) =>
+            c.id !== conversationId
+              ? c
+              : {
+                  ...c,
+                  messages: c.messages.map((m) => {
+                    if (m.id !== assistantId) return m;
+                    const existing = m.agentSteps ?? [];
+                    const idx = existing.findIndex((s) => s.id === step.id);
+                    const nextSteps =
+                      idx >= 0
+                        ? existing.map((s, i) => (i === idx ? step : s))
+                        : [...existing, step];
+                    return { ...m, agentSteps: nextSteps };
+                  }),
+                },
+          ),
+        });
+      },
+      setChangedFiles: (conversationId, assistantId, files) => {
+        set({
+          conversations: get().conversations.map((c) =>
+            c.id !== conversationId
+              ? c
+              : {
+                  ...c,
+                  messages: c.messages.map((m) =>
+                    m.id === assistantId ? { ...m, changedFiles: files } : m,
                   ),
                 },
           ),

@@ -23,12 +23,12 @@ import type { IdeChatMode } from "@/modules/settings/user-settings.server";
 import { ModelPicker } from "../ModelPicker";
 
 const CHAT_MODES: { id: IdeChatMode; label: string; desc: string }[] = [
-  { id: "agent", label: "Agent", desc: "Lead autonomous engineering + DAG delegation" },
-  { id: "ask", label: "Ask", desc: "Explain code & architecture without modifying files" },
-  { id: "plan", label: "Plan", desc: "Structured implementation plan only" },
-  { id: "build", label: "Build", desc: "Produce runnable code & HTML edits" },
-  { id: "debug", label: "Debug", desc: "Diagnose failures & propose minimal fix" },
-  { id: "review", label: "Review", desc: "Security, auth & correctness audit" },
+  { id: "agent", label: "Agent", desc: "Scan entire workspace, edit files on disk & run checks" },
+  { id: "ask", label: "Ask", desc: "Read folder & explain architecture without editing files" },
+  { id: "plan", label: "Plan", desc: "Inspect codebase & draft implementation plan only" },
+  { id: "build", label: "Build", desc: "Implement features directly across project files" },
+  { id: "debug", label: "Debug", desc: "Search workspace, diagnose bugs & patch files directly" },
+  { id: "review", label: "Review", desc: "Security, auth & correctness audit with minimal fixes" },
 ];
 
 const SLASH_COMMANDS: {

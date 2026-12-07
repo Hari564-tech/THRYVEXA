@@ -191,12 +191,12 @@ export function RightIntelligencePanel() {
                   <div className="space-y-2 rounded-xl border border-line bg-void p-3">
                     <div className="flex items-center gap-2 text-xs font-medium text-ink">
                       <Sparkles className="size-3.5 text-violet" />
-                      <span>{findBot(activeBot).name} · Assistant Channel</span>
+                      <span>{findBot(activeBot).name} · Antigravity Workspace Agent</span>
                     </div>
                     <p className="text-xs leading-relaxed text-mist">
-                      Ask a question, explain an open file, or generate and write real workspace files using your connected
-                      provider (OpenRouter BYOK, Groq, Gemini, or local Ollama). Build mode invokes the 15-agent DAG to write
-                      and verify files directly on disk.
+                      Reads your entire active folder automatically, searches across files, edits code directly on disk,
+                      reloads open editor tabs, and runs typecheck/test verification. Use <strong>Ask/Plan</strong> for
+                      read-only inspection or <strong>Agent/Build/Debug</strong> for direct code edits.
                     </p>
                   </div>
                 ) : (
@@ -279,6 +279,48 @@ export function RightIntelligencePanel() {
                               durationMs={m.reasoningMs}
                               phase={thinkingPhase}
                             />
+                            {m.agentSteps && m.agentSteps.length > 0 ? (
+                              <div className="space-y-1 rounded-xl border border-line/80 bg-void/80 p-2">
+                                <div className="flex items-center justify-between text-[10px] font-mono text-dim uppercase">
+                                  <span>Workspace Agent Actions ({m.agentSteps.length})</span>
+                                  {m.changedFiles && m.changedFiles.length > 0 ? (
+                                    <span className="text-ok">
+                                      {m.changedFiles.length} file{m.changedFiles.length === 1 ? "" : "s"} updated on disk
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="space-y-1">
+                                  {m.agentSteps.map((step) => (
+                                    <div
+                                      key={step.id}
+                                      className="flex items-center justify-between gap-2 rounded-md border border-line/50 bg-panel px-2 py-1 text-[11px]"
+                                    >
+                                      <span
+                                        className={cn(
+                                          "min-w-0 flex-1 truncate",
+                                          step.status === "error" ? "text-danger" : "text-ink",
+                                        )}
+                                        title={step.summary}
+                                      >
+                                        <span className="mr-1.5 font-mono text-[10px] text-accent">
+                                          [{step.tool}]
+                                        </span>
+                                        {step.summary}
+                                      </span>
+                                      {step.path && step.path !== "." ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => void useIdeStore.getState().openFile(step.path!)}
+                                          className="shrink-0 rounded border border-line bg-void px-1.5 py-0.5 font-mono text-[10px] text-mist hover:border-accent/40 hover:text-ink"
+                                        >
+                                          Open
+                                        </button>
+                                      ) : null}
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            ) : null}
                             {m.content ? <Markdown content={m.content} caret={Boolean(m.streaming)} /> : m.streaming ? <Markdown content="…" caret /> : null}
                             {taggedBlocks.length > 0 ? (
                               <button
@@ -304,11 +346,12 @@ export function RightIntelligencePanel() {
                   isStreaming={isThinking || orchestrating}
                   onStop={() => stopGeneration()}
                   onSend={async ({ text, chatMode, agentId, attachments }) => {
-                    if (chatMode === "build" && user && !user.isDevFallback) {
-                      await launchAutonomousRun(text, useTYC.getState().model);
-                      return;
-                    }
-                    await sendPrompt(text, { chatMode, agentId, attachments });
+                    await sendPrompt(text, {
+                      chatMode,
+                      agentId,
+                      attachments,
+                      workspaceAgent: true,
+                    });
                   }}
                 />
               </div>

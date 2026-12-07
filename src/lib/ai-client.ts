@@ -1,5 +1,5 @@
 import { getOpenRouterByokKey, useIdeStore } from "./ide-store";
-import type { Mode, ToolFlags } from "./types";
+import type { AgentStepRecord, ChangedFileRecord, Mode, ToolFlags } from "./types";
 
 export type ChatTurn = { role: "user" | "assistant"; content: string };
 
@@ -28,6 +28,7 @@ export interface ChatStreamResult {
   usageSource: "provider" | "estimated";
   provider?: string;
   model?: string;
+  changedFiles?: ChangedFileRecord[];
   aborted: boolean;
 }
 
@@ -35,6 +36,8 @@ export async function streamChat(opts: {
   messages: ChatTurn[];
   mode: Mode;
   chatMode?: "ask" | "plan" | "build" | "debug" | "review" | "agent";
+  workspaceAgent?: boolean;
+  projectId?: string;
   agentId?: string;
   attachments?: ChatAttachmentPayload[];
   tools: ToolFlags;
@@ -52,6 +55,8 @@ export async function streamChat(opts: {
   onDelta: (chunk: string) => void;
   onReasoning?: (chunk: string) => void;
   onStatus?: (phase: string) => void;
+  onAgentStep?: (step: AgentStepRecord) => void;
+  onWorkspaceChanged?: (files: ChangedFileRecord[]) => void;
   signal?: AbortSignal;
 }): Promise<ChatStreamResult> {
   const byok = getOpenRouterByokKey();
@@ -66,6 +71,8 @@ export async function streamChat(opts: {
       messages: opts.messages.slice(-12),
       mode: opts.mode,
       chatMode: opts.chatMode,
+      workspaceAgent: opts.workspaceAgent,
+      projectId: opts.projectId,
       agentId: opts.agentId,
       attachments: opts.attachments,
       routingMode,
@@ -131,6 +138,7 @@ export async function streamChat(opts: {
   let thinkBuf = "";
   let inThink = false;
   let aborted = false;
+  let changedFiles: ChangedFileRecord[] = [];
   let usageMeta: {
     promptTokens: number;
     completionTokens: number;
@@ -190,6 +198,8 @@ export async function streamChat(opts: {
             type?: string;
             text?: string;
             code?: string;
+            step?: AgentStepRecord;
+            changedFiles?: ChangedFileRecord[];
             promptTokens?: number;
             completionTokens?: number;
             totalTokens?: number;
@@ -206,6 +216,15 @@ export async function streamChat(opts: {
           };
           if (json.type === "status" && json.text) {
             opts.onStatus?.(json.text);
+            continue;
+          }
+          if (json.type === "agent_step" && json.step) {
+            opts.onAgentStep?.(json.step);
+            continue;
+          }
+          if (json.type === "workspace_changed" && Array.isArray(json.changedFiles)) {
+            changedFiles = json.changedFiles;
+            opts.onWorkspaceChanged?.(json.changedFiles);
             continue;
           }
           if (json.type === "reasoning" && json.text) {
@@ -256,6 +275,7 @@ export async function streamChat(opts: {
     usageSource: usageMeta?.source ?? "estimated",
     provider: usageMeta?.provider,
     model: usageMeta?.model,
+    changedFiles,
     aborted,
   };
 }

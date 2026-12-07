@@ -9,6 +9,9 @@ import {
   listUserConnectors,
   sendGmailForUser,
 } from "@/modules/connectors/connectors.server";
+import { runWorkspaceAgentTurn } from "@/modules/agent-runtime/workspace-agent.server";
+import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 import {
   buildProviderRequestPayload,
   resolveGatewayChain,
@@ -38,6 +41,8 @@ type Incoming = {
   messages?: { role: "user" | "assistant"; content: string }[];
   mode?: Mode;
   chatMode?: IdeChatMode;
+  workspaceAgent?: boolean;
+  projectId?: string;
   agentId?: string;
   routingMode?: string;
   tools?: ToolFlags;
@@ -396,6 +401,114 @@ export const Route = createFileRoute("/api/chat")({
             request.signal.addEventListener("abort", onClientAbort);
 
             try {
+              const useWorkspaceAgent =
+                body.workspaceAgent === true || (!crewed && Boolean(body.chatMode));
+
+              if (useWorkspaceAgent) {
+                const workspaceRoot = resolveActiveWorkspaceRoot();
+                const project = sessionUser
+                  ? await ensureOrchestrationProject(sessionUser, body.projectId, sql).catch(() => null)
+                  : null;
+                const attachSummary = Array.isArray(body.attachments) && body.attachments.length > 0
+                  ? body.attachments
+                      .slice(0, 6)
+                      .map((a) => `[Attached ${a.kind}: ${clip(a.name, 120)}]\n${redactSecrets(clip(a.content, 5000))}`)
+                      .join("\n\n")
+                  : "";
+                const agentMessages = messages.map((m, idx) =>
+                  idx === messages.length - 1 && m.role === "user" && attachSummary
+                    ? { ...m, content: `${m.content}\n\n${attachSummary}` }
+                    : m,
+                );
+
+                const preferredModelForAgent =
+                  useOllama && !explicitOllama && ollamaTag
+                    ? `ollama/${ollamaTag}`
+                    : requestedModel || picked.id;
+
+                const agentResult = await runWorkspaceAgentTurn({
+                  workspaceRoot,
+                  userId: sessionUser?.id,
+                  projectId: project?.id,
+                  sqlOverride: sql,
+                  chatMode: body.chatMode ?? "agent",
+                  agentId: body.agentId,
+                  routingMode,
+                  preferredModelId: preferredModelForAgent,
+                  keys,
+                  messages: agentMessages,
+                  userPrompt: question,
+                  connectorPrompt,
+                  onStatus: (text) => send({ type: "status", text }),
+                  onStep: (step) => send({ type: "agent_step", step }),
+                  onReasoning: (text) => send({ type: "reasoning", text }),
+                  onDelta: (text) => send({ type: "content", text }),
+                });
+
+                if (!agentResult.ok) {
+                  send({
+                    type: "error",
+                    code: "PROVIDER_ERROR",
+                    text: redactSecrets(agentResult.error || "Workspace agent failed."),
+                  });
+                  return;
+                }
+
+                if (agentResult.changedFiles.length > 0) {
+                  send({ type: "workspace_changed", changedFiles: agentResult.changedFiles });
+                }
+
+                if (
+                  sessionUser &&
+                  gmailConn?.status === "connected" &&
+                  gmailConn.autoSendInChat &&
+                  /\b(send|email|mail)\b/i.test(question)
+                ) {
+                  const gmailMatch = agentResult.text.match(/```gmail-action\s*\r?\n([\s\S]*?)```/i);
+                  if (gmailMatch?.[1]) {
+                    try {
+                      const actionJson = JSON.parse(gmailMatch[1].trim()) as {
+                        to?: string;
+                        subject?: string;
+                        body?: string;
+                      };
+                      if (actionJson.to && actionJson.subject && actionJson.body) {
+                        const sent = await sendGmailForUser(sql, sessionUser.id, {
+                          to: actionJson.to,
+                          subject: actionJson.subject,
+                          body: actionJson.body,
+                        });
+                        send({ type: "content", text: `\n\n> **Gmail Sent:** ${sent.detail}` });
+                      }
+                    } catch (mailErr) {
+                      const errMsg = redactSecrets(mailErr instanceof Error ? mailErr.message : "Gmail send failed.");
+                      send({ type: "content", text: `\n\n> **Gmail Send Failed:** ${errMsg}` });
+                    }
+                  }
+                }
+
+                send({
+                  type: "usage",
+                  promptTokens: agentResult.promptTokens,
+                  completionTokens: agentResult.completionTokens,
+                  totalTokens: agentResult.promptTokens + agentResult.completionTokens,
+                  source: agentResult.usageSource,
+                  provider: agentResult.provider,
+                  model: agentResult.model,
+                });
+                void persistChatUsage({
+                  userId: sessionUser?.id,
+                  provider: agentResult.provider,
+                  modelId: agentResult.model,
+                  promptTokens: agentResult.promptTokens,
+                  completionTokens: agentResult.completionTokens,
+                  estimatedCostUsd: agentResult.estimatedCostUsd,
+                  latencyMs: Date.now() - startedAt,
+                });
+                send({ type: "done" });
+                return;
+              }
+
               if (useOllama) {
                 const ollama = new OllamaProvider({
                   baseUrl: ollamaBaseUrl,

@@ -215,6 +215,7 @@ interface IdeState {
   syncOpenRouterModels: () => Promise<void>;
   loadTree: () => Promise<void>;
   searchFiles: (query: string) => Promise<void>;
+  syncWorkspaceAfterAgent: (changedFiles: Array<{ path: string; op: string }>) => Promise<void>;
   openFile: (path: string, line?: number, column?: number) => Promise<void>;
   updateTabContent: (path: string, content: string) => void;
   revertTab: (path: string) => void;
@@ -509,6 +510,65 @@ export const useIdeStore = create<IdeState>()(
           });
         } catch {
           set({ searchResults: [], searchLoading: false });
+        }
+      },
+
+      syncWorkspaceAfterAgent: async (changedFiles) => {
+        if (!Array.isArray(changedFiles) || changedFiles.length === 0) return;
+        const deletedSet = new Set(changedFiles.filter((f) => f.op === "delete").map((f) => f.path));
+        const modifiedList = changedFiles.filter((f) => f.op !== "delete");
+
+        // Close deleted tabs
+        if (deletedSet.size > 0) {
+          const remaining = get().tabs.filter((t) => !deletedSet.has(t.path));
+          const activeNext =
+            get().activeTabPath && deletedSet.has(get().activeTabPath!)
+              ? (remaining[remaining.length - 1]?.path ?? null)
+              : get().activeTabPath;
+          set({ tabs: remaining, activeTabPath: activeNext });
+        }
+
+        // Refresh already-open modified tabs cleanly from disk
+        const currentTabs = get().tabs;
+        for (const item of modifiedList) {
+          const existing = currentTabs.find((t) => t.path === item.path);
+          if (existing) {
+            try {
+              const res = await fetch(`/api/ide-files?action=read&path=${encodeURIComponent(item.path)}`);
+              const data = (await res.json()) as {
+                ok?: boolean;
+                file?: { language: string; content: string; sha256: string };
+              };
+              if (res.ok && data.ok && data.file) {
+                const refreshed = data.file;
+                set({
+                  tabs: get().tabs.map((t) =>
+                    t.path === item.path
+                      ? {
+                          ...t,
+                          language: refreshed.language,
+                          originalContent: refreshed.content,
+                          content: refreshed.content,
+                          sha256: refreshed.sha256,
+                          dirty: false,
+                          loading: false,
+                          error: undefined,
+                        }
+                      : t,
+                  ),
+                });
+              }
+            } catch {
+              /* ignore transient reload error */
+            }
+          }
+        }
+
+        // Refresh explorer tree & git status, then open the primary edited/created file if few tabs are open
+        await Promise.all([get().loadTree(), get().loadStatus(), get().loadChangeSets()]);
+        const primary = modifiedList[0];
+        if (primary && !get().tabs.some((t) => t.path === primary.path) && get().tabs.length < 8) {
+          await get().openFile(primary.path);
         }
       },
 
