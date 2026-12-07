@@ -44,6 +44,8 @@ export const Route = createFileRoute("/api/ide-files")({
         const workspaceRoot = resolveActiveWorkspaceRoot();
 
         try {
+          const user = await requireApiUser(request);
+
           if (action === "tree") {
             const tree = listWorkspaceTree(workspaceRoot, 5);
             return Response.json({
@@ -67,7 +69,6 @@ export const Route = createFileRoute("/api/ide-files")({
           }
 
           if (action === "changes") {
-            const user = await requireApiUser(request);
             const project = await ensureOrchestrationProject(user, url.searchParams.get("projectId"));
             const changes = await listChangeSets(user.id, project.id);
             return Response.json({ ok: true, changes });

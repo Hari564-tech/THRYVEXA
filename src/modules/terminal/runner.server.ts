@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { classifyCommand } from "../security/command-policy.ts";
@@ -113,22 +113,114 @@ const WORKSPACE_NODE_BIN_MAP: Record<string, string> = {
   playwright: "playwright/cli.js",
 };
 
-function findNpmFamilyCli(binName: "npm" | "npx"): string | null {
+function findNpmFamilyCli(binName: "npm" | "npx", workspaceRoot?: string): string | null {
   const file = binName === "npm" ? "npm-cli.js" : "npx-cli.js";
-  const nodeDir = dirname(process.execPath);
   const pathDirs = (process.env.PATH ?? "")
     .split(process.platform === "win32" ? ";" : ":")
     .filter(Boolean);
-  const candidates = [
-    join(nodeDir, "node_modules", "npm", "bin", file),
-    join(nodeDir, "..", "lib", "node_modules", "npm", "bin", file),
-    ...pathDirs.map((dir) => join(dir, "node_modules", "npm", "bin", file)),
-    ...pathDirs.map((dir) => join(dir, "..", "lib", "node_modules", "npm", "bin", file)),
-  ];
+
+  const nodeDirs = new Set<string>([dirname(process.execPath)]);
+  try {
+    nodeDirs.add(dirname(realpathSync(process.execPath)));
+  } catch {
+    /* ignore */
+  }
+
+  const candidates: string[] = [];
+
+  // 1. Active npm_execpath (set whenever launched via npm/npx)
+  const npmExec = process.env.npm_execpath?.trim();
+  if (npmExec && npmExec.endsWith(".js")) {
+    const base = npmExec.replace(/(?:npm|npx)-cli\.js$/i, "");
+    candidates.push(join(dirname(npmExec), file), `${base}${file}`);
+  }
+
+  // 2. Sibling installations around Node executable (direct & symlink-resolved)
+  for (const nodeDir of nodeDirs) {
+    candidates.push(
+      join(nodeDir, "node_modules", "npm", "bin", file),
+      join(nodeDir, "..", "lib", "node_modules", "npm", "bin", file),
+      join(nodeDir, "..", "share", "npm", "bin", file),
+    );
+  }
+
+  // 3. Symlink targets & directories along PATH (handles Ubuntu/Debian/nvm/Homebrew symlinks)
+  for (const dir of pathDirs) {
+    for (const exeName of process.platform === "win32" ? [binName, `${binName}.cmd`] : [binName]) {
+      const binCandidate = join(dir, exeName);
+      if (existsSync(binCandidate)) {
+        try {
+          const resolved = realpathSync(binCandidate);
+          if (/\.(?:mjs|cjs|js)$/i.test(resolved)) {
+            candidates.push(resolved.endsWith(file) ? resolved : join(dirname(resolved), file));
+          }
+          candidates.push(
+            join(dirname(resolved), "node_modules", "npm", "bin", file),
+            join(dirname(resolved), "..", "lib", "node_modules", "npm", "bin", file),
+          );
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    candidates.push(
+      join(dir, "node_modules", "npm", "bin", file),
+      join(dir, "..", "lib", "node_modules", "npm", "bin", file),
+    );
+  }
+
+  // 4. Local workspace & standard POSIX global locations
+  if (workspaceRoot) {
+    candidates.push(join(workspaceRoot, "node_modules", "npm", "bin", file));
+  }
+  if (process.platform !== "win32") {
+    candidates.push(
+      `/usr/lib/node_modules/npm/bin/${file}`,
+      `/usr/local/lib/node_modules/npm/bin/${file}`,
+      `/usr/share/nodejs/npm/bin/${file}`,
+      `/usr/share/npm/bin/${file}`,
+    );
+  }
+
   for (const c of candidates) {
-    if (existsSync(c)) return c;
+    if (existsSync(c) && /\.(?:mjs|cjs|js)$/i.test(c)) return c;
   }
   return null;
+}
+
+function resolveSafeNpmScriptFallback(
+  args: string[],
+  workspaceRoot: string,
+): { spawnBin: string; spawnArgs: string[]; extraEnv?: Record<string, string> } | null {
+  const sub = args[0]?.toLowerCase();
+  let scriptName: string | null = null;
+  if (sub === "test") scriptName = "test";
+  else if (sub === "run" && args[1]) scriptName = args[1];
+  if (!scriptName) return null;
+
+  const pkgPath = join(workspaceRoot, "package.json");
+  if (!existsSync(pkgPath)) return null;
+  try {
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { scripts?: Record<string, string> };
+    const rawScript = pkg.scripts?.[scriptName]?.trim();
+    if (!rawScript) return null;
+    const innerVerdict = classifyCommand(rawScript);
+    if (innerVerdict.tier === "blocked") return null;
+    if (
+      innerVerdict.tier === "approval_required" &&
+      !innerVerdict.reason.startsWith("Unrecognized command")
+    ) {
+      return null;
+    }
+    const innerTokens = splitCommandArgs(rawScript);
+    if (innerTokens.length === 0) return null;
+    if (containsShellMetacharacters(rawScript, innerTokens)) return null;
+    const innerBin = innerTokens[0].toLowerCase();
+    if (!ALLOWED_BINARIES.has(innerBin) || innerBin === "npm" || innerBin === "npx") return null;
+    return resolveExecutableInvocation(innerTokens[0], innerTokens.slice(1), workspaceRoot);
+  } catch {
+    return null;
+  }
 }
 
 function resolveExecutableInvocation(
@@ -144,11 +236,15 @@ function resolveExecutableInvocation(
     return { spawnBin: process.execPath, spawnArgs: args, extraEnv: nodeChildEnv };
   }
   if (lower === "npm" || lower === "npx") {
-    const cli = findNpmFamilyCli(lower);
-    if (!cli) {
-      throw new CommandBlockedError(`Direct Node ${lower} CLI entrypoint unavailable without shell.`);
+    const cli = findNpmFamilyCli(lower, workspaceRoot);
+    if (cli) {
+      return { spawnBin: process.execPath, spawnArgs: [cli, ...args], extraEnv: nodeChildEnv };
     }
-    return { spawnBin: process.execPath, spawnArgs: [cli, ...args], extraEnv: nodeChildEnv };
+    if (lower === "npm") {
+      const scriptFallback = resolveSafeNpmScriptFallback(args, workspaceRoot);
+      if (scriptFallback) return scriptFallback;
+    }
+    throw new CommandBlockedError(`Direct Node ${lower} CLI entrypoint unavailable without shell.`);
   }
   const pkgEntry = WORKSPACE_NODE_BIN_MAP[lower];
   if (pkgEntry) {

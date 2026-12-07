@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, FolderOpen, Rocket, Server, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  getNexusDesktop,
   switchDesktopWorkspaceFolder as bridgeSwitchFolder,
   useNexusDesktop,
   type DesktopAppInfo,
@@ -11,7 +12,22 @@ import {
 import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
 
-async function switchDesktopWorkspaceFolder(folderPath: string): Promise<boolean> {
+async function switchDesktopWorkspaceFolder(folderPath: string, authenticated: boolean): Promise<boolean> {
+  if (!authenticated) {
+    const bridge = getNexusDesktop();
+    if (!bridge) {
+      toast.error("Desktop bridge unavailable.");
+      return false;
+    }
+    const ipcRes = await bridge.setActiveWorkspace(folderPath);
+    if (!ipcRes.ok) {
+      toast.error(ipcRes.error || "Could not switch desktop folder.");
+      return false;
+    }
+    toast.success(`Selected workspace: ${ipcRes.activeWorkspacePath}`);
+    return true;
+  }
+
   const res = await bridgeSwitchFolder(folderPath);
   if (!res.ok || !res.path) {
     toast.error(res.error || "Could not switch desktop folder.");
@@ -23,7 +39,7 @@ async function switchDesktopWorkspaceFolder(folderPath: string): Promise<boolean
   return true;
 }
 
-export function DesktopOnboardingAndEvents() {
+export function DesktopOnboardingAndEvents({ authenticated = true }: { authenticated?: boolean }) {
   const desktop = useNexusDesktop();
   const [info, setInfo] = useState<DesktopAppInfo | null>(null);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
@@ -40,7 +56,7 @@ export function DesktopOnboardingAndEvents() {
     void desktop.getInfo().then(async (fetched) => {
       if (!mounted) return;
       setInfo(fetched);
-      if (fetched.activeWorkspacePath) {
+      if (fetched.activeWorkspacePath && authenticated) {
         void useIdeStore.getState().loadTree();
       }
       if (!fetched.onboardingCompleted) {
@@ -52,10 +68,10 @@ export function DesktopOnboardingAndEvents() {
       const ide = useIdeStore.getState();
       if (cmd.type === "open-folder") {
         void desktop.openFolderDialog().then((chosen) => {
-          if (chosen) void switchDesktopWorkspaceFolder(chosen);
+          if (chosen) void switchDesktopWorkspaceFolder(chosen, authenticated);
         });
       } else if (cmd.type === "open-recent") {
-        void switchDesktopWorkspaceFolder(cmd.path);
+        void switchDesktopWorkspaceFolder(cmd.path, authenticated);
       } else if (cmd.type === "open-settings") {
         setSettingsOpen(true);
       } else if (cmd.type === "open-onboarding") {
@@ -91,7 +107,7 @@ export function DesktopOnboardingAndEvents() {
       unsubCommand();
       unsubUpdate();
     };
-  }, [desktop, setSettingsOpen]);
+  }, [desktop, setSettingsOpen, authenticated]);
 
   if (!desktop || !onboardingOpen) return null;
 
@@ -103,7 +119,7 @@ export function DesktopOnboardingAndEvents() {
   const handleChooseWorkspace = async () => {
     const chosen = await desktop.openFolderDialog(info?.activeWorkspacePath);
     if (!chosen) return;
-    const ok = await switchDesktopWorkspaceFolder(chosen);
+    const ok = await switchDesktopWorkspaceFolder(chosen, authenticated);
     if (ok) {
       const updated = await desktop.getInfo();
       setInfo(updated);

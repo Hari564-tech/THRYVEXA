@@ -1,4 +1,14 @@
 @import "tailwindcss";
+@import "@fontsource/plus-jakarta-sans/400.css";
+@import "@fontsource/plus-jakarta-sans/500.css";
+@import "@fontsource/plus-jakarta-sans/600.css";
+@import "@fontsource/plus-jakarta-sans/700.css";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
 
 :root {
   --tvx-bg: #080a08;
@@ -47,8 +57,8 @@
   --color-amber: var(--tvx-warning);
   --color-ember: #f97316;
 
-  --font-sans: "Geist", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Space Grotesk", "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
 
   --radius-sm: 6px;

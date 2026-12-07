@@ -1,5 +1,7 @@
 import { useEffect } from "react";
 import { Menu } from "lucide-react";
+import { authEnabled } from "@/lib/auth/client";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useCrew } from "@/lib/crew-store";
 import { useIdeStore } from "@/lib/ide-store";
 import { useIntegrations } from "@/lib/integrations-store";
@@ -33,14 +35,24 @@ import { DesktopOnboardingAndEvents } from "./ide/DesktopOnboardingAndEvents";
 import { GitSyncPanel } from "./ide/GitSyncPanel";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
 import { TopNav } from "./ide/TopNav";
+import { WorkspaceAuthGate } from "./ide/WorkspaceAuthGate";
 
 export function Workspace() {
   const view = useTYC((s) => s.view);
   const setSidebarOpen = useTYC((s) => s.setSidebarOpen);
   const previewOpen = useTYC((s) => s.previewOpen);
   const branch = useIdeStore((s) => s.ideStatus?.branch);
+  const { user, isPending } = useCurrentUserState();
+  const checkingSession = authEnabled && isPending;
+  const lockedOut = authEnabled && !isPending && !user;
+  const isAuthenticated = !authEnabled || Boolean(user);
 
   useEffect(() => {
+    usePreferencesStore.getState().applyDomPreferences();
+    if (authEnabled && (isPending || !user)) {
+      return;
+    }
+
     let stop = () => {};
     let cancel = false;
     void useIdeStore.getState().loadStatus();
@@ -65,7 +77,30 @@ export function Workspace() {
       cancel = true;
       stop();
     };
-  }, []);
+  }, [isPending, user]);
+
+  if (checkingSession) {
+    return (
+      <main className="grid min-h-dvh place-items-center bg-void text-ink">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <LogoGlyph className="size-8 animate-pulse" />
+          <p className="text-xs tracking-[0.14em] text-mist uppercase">
+            Initializing THRYVEXA Workstation...
+          </p>
+        </div>
+        <DesktopOnboardingAndEvents authenticated={false} />
+      </main>
+    );
+  }
+
+  if (lockedOut) {
+    return (
+      <>
+        <WorkspaceAuthGate />
+        <DesktopOnboardingAndEvents authenticated={false} />
+      </>
+    );
+  }
 
   const showLegacyPreviewDrawer = previewOpen && view !== "ide";
 
@@ -153,7 +188,7 @@ export function Workspace() {
       )}
 
       <CommandPalette />
-      <DesktopOnboardingAndEvents />
+      <DesktopOnboardingAndEvents authenticated={isAuthenticated} />
       <SettingsDialog />
     </div>
   );

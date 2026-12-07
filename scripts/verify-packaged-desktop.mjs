@@ -130,6 +130,17 @@ async function main() {
     await win1.getByRole("button", { name: "Skip tour" }).click();
     await onboardingHeading.waitFor({ state: "hidden", timeout: 8_000 });
 
+    // Verify unauthenticated workspace gate & strict API isolation before sign-in (probe from Node to avoid synthetic browser 401 noise)
+    await win1.getByRole("button", { name: "Sign In to THRYVEXA" }).waitFor({ state: "visible", timeout: 10_000 });
+    await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-1b-authgate.png") });
+    const baseOrigin = new URL(url1).origin;
+    const filesRes = await fetch(`${baseOrigin}/api/ide-files?action=tree`);
+    const statusRes = await fetch(`${baseOrigin}/api/ide-status`);
+    const statusJson = await statusRes.json();
+    assert.equal(filesRes.status, 401, `Unauthenticated /api/ide-files must return 401, got ${filesRes.status}`);
+    assert.equal(statusJson?.session?.authenticated ?? null, false, "Unauthenticated /api/ide-status must report authenticated=false");
+    assert.equal(statusJson?.workspacePath ?? null, null, "Unauthenticated /api/ide-status must not leak workspacePath");
+
     // Note: folder selection via IPC + persisted state (pre-auth), then verify full authenticated flow below
     const switchPreAuth = await win1.evaluate(async (dir) => {
       const bridge = window.nexusDesktop;
@@ -290,10 +301,19 @@ async function main() {
   }
 
   assert.equal(pageErrors.length, 0, `Uncaught page errors observed: ${pageErrors.join(" | ")}`);
-  // Filter non-fatal external font offline console errors only if any; report exact console errors
-  console.log(`[desktop-verify] Packaged desktop E2E PASSED. pageErrors=${pageErrors.length}, consoleErrors=${consoleErrors.length}`);
+  const unexpectedConsoleErrors = consoleErrors.filter(
+    (msg) => !msg.includes("grok.com/grok-app-builder/extensions.js"),
+  );
+  assert.equal(
+    unexpectedConsoleErrors.length,
+    0,
+    `Unexpected console errors observed: ${unexpectedConsoleErrors.join(" | ")}`,
+  );
+  console.log(
+    `[desktop-verify] Packaged desktop E2E PASSED. pageErrors=${pageErrors.length}, unexpectedConsoleErrors=${unexpectedConsoleErrors.length}, totalConsoleErrors=${consoleErrors.length}`,
+  );
   if (consoleErrors.length > 0) {
-    console.log("[desktop-verify] Console errors:", consoleErrors);
+    console.log("[desktop-verify] All console errors:", consoleErrors);
   }
 }
 

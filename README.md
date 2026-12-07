@@ -48,6 +48,8 @@ Open-source, local-first + desktop-native autonomous multi-agent AI engineering 
    npm run lint
    npm test
    ```
+   - `npm test` runs all 24 application unit and integration suites via `scripts/run-tests.mjs`.
+   - `npm run test:scripts` executes the inherited upstream starter-template harness self-tests (which assert an unconfigured starter with `VITE_AUTH_ENABLED=false` and empty `migrations/` rather than THRYVEXA's auth-enabled configuration).
 
 ## Documentation Index
 
@@ -69,7 +71,7 @@ Open-source, local-first + desktop-native autonomous multi-agent AI engineering 
 ### Installing THRYVEXA (End Users)
 
 #### Windows (`.exe`)
-1. Download **`THRYVEXA-Setup-<version>-x64.exe`** (installer) or **`THRYVEXA-Portable-<version>-x64.exe`** (no installation required) from GitHub Releases.
+1. Download **`THRYVEXA-Setup-<version>-x64.exe`** (NSIS installer built on Windows via `npm run desktop:dist`) from GitHub Releases.
 2. Double-click the executable.
    - **Unsigned build notice:** Local/community builds are unsigned by default unless release signing secrets are supplied in CI. If Windows SmartScreen displays *"Windows protected your PC"*, click **More info** -> **Run anyway**.
 3. Complete the installer wizard (creates Start Menu and Desktop shortcuts and allows custom installation directory selection).
@@ -105,6 +107,9 @@ npm run desktop:dev
 # 3. Build standalone Nitro backend + Electron main process
 npm run desktop:build
 
-# 4. Package installers into dist-electron/
+# 4a. Package unpacked desktop directory only (fast smoke artifact under dist-electron/)
+npm run desktop:package
+
+# 4b. Package native distributable installer (run on Windows for .exe, macOS for .dmg, Linux for .AppImage/.deb)
 npm run desktop:dist
 ```

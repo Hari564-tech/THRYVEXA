@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   CommandApprovalRequiredError,
@@ -92,4 +95,43 @@ test("restricted runner enforces security tiers, eliminates shell injection, scr
   assert.equal(diags[0].file, "src/modules/orchestrator/runs.server.ts");
   assert.equal(diags[0].line, 14);
   assert.equal(diags[0].source, "TS2724");
+});
+
+test("restricted runner resolves npm test cleanly without shell or npm_execpath", async () => {
+  const tempDir = mkdtempSync(join(tmpdir(), "thryvexa-runner-npm-"));
+  const previousNpmExecPath = process.env.npm_execpath;
+  delete process.env.npm_execpath;
+
+  try {
+    writeFileSync(
+      join(tempDir, "package.json"),
+      JSON.stringify(
+        {
+          name: "runner-npm-fixture",
+          private: true,
+          scripts: {
+            test: 'node -e "console.log(\'runner-npm-test-ok\')"',
+          },
+        },
+        null,
+        2,
+      ),
+      "utf8",
+    );
+
+    const res = await runRestrictedCommand({
+      workspaceRoot: tempDir,
+      command: "npm test",
+      approved: false,
+    });
+    assert.equal(res.ok, true);
+    assert.match(res.stdout, /runner-npm-test-ok/);
+  } finally {
+    if (previousNpmExecPath !== undefined) {
+      process.env.npm_execpath = previousNpmExecPath;
+    } else {
+      delete process.env.npm_execpath;
+    }
+    rmSync(tempDir, { recursive: true, force: true });
+  }
 });

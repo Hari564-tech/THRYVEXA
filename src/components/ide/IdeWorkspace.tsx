@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { AlertCircle, Cpu, GitBranch, Terminal } from "lucide-react";
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { authEnabled } from "@/lib/auth/client";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { findModel } from "@/lib/models";
 import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
@@ -39,13 +41,15 @@ export function IdeWorkspace() {
   const model = useTYC((s) => s.model);
   const isThinking = useTYC((s) => s.isThinking);
   const orchestrating = useIdeStore((s) => s.orchestrating);
+  const { user, isPending } = useCurrentUserState();
+  const canLoadWorkspace = !authEnabled || (!isPending && Boolean(user));
   const activeTab = tabs.find((t) => t.path === activeTabPath) ?? null;
 
   useEffect(() => {
-    if (treeLength === 0) {
+    if (canLoadWorkspace && treeLength === 0) {
       void loadTree();
     }
-  }, [treeLength, loadTree]);
+  }, [canLoadWorkspace, treeLength, loadTree]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-void">

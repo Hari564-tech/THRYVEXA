@@ -11,7 +11,6 @@ import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
 import {
   getActiveWorkspaceDisplayName,
-  isDesktopMode,
   resolveActiveWorkspaceRoot,
 } from "@/modules/workspace/workspace-root.server";
 
@@ -54,14 +53,33 @@ export const Route = createFileRoute("/api/ide-status")({
     handlers: {
       GET: async ({ request }) => {
         const root = resolveActiveWorkspaceRoot();
+        const user = await resolveRequestUser(request).catch(() => null);
         const hasByok = Boolean(extractOpenRouterByokKey(request));
-        const [branch, headSha, dirtyRaw, llm, tokens, user] = await Promise.all([
+
+        if (!user) {
+          const llm = llmStatus(false);
+          return Response.json({
+            ok: true,
+            workspaceName: "THRYVEXA",
+            database: dbSource,
+            tokens: 0,
+            llm: {
+              ai: llm.ai,
+              provider: llm.provider,
+              model: llm.model,
+              cloud: llm.cloud,
+              providers: [],
+            },
+            session: { authenticated: false, id: null, email: null, name: null },
+          });
+        }
+
+        const [branch, headSha, dirtyRaw, llm, tokens] = await Promise.all([
           safeGit(["rev-parse", "--abbrev-ref", "HEAD"], root),
           safeGit(["rev-parse", "--short", "HEAD"], root),
           safeGit(["status", "--porcelain"], root),
           Promise.resolve(llmStatus(hasByok)),
           usageTokens(),
-          resolveRequestUser(request).catch(() => null),
         ]);
 
         const grokSkills = listDirectoryNames(join(root, ".grok", "skills"));
@@ -75,9 +93,7 @@ export const Route = createFileRoute("/api/ide-status")({
 
         return Response.json({
           ok: true,
-          workspaceName: isDesktopMode()
-            ? `THRYVEXA · ${getActiveWorkspaceDisplayName(root)}`
-            : `THRYVEXA · ${getActiveWorkspaceDisplayName(root)}`,
+          workspaceName: `THRYVEXA · ${getActiveWorkspaceDisplayName(root)}`,
           workspaceRoot: root,
           branch: branch ?? "uninitialized",
           headSha: headSha ?? "none",
@@ -88,9 +104,7 @@ export const Route = createFileRoute("/api/ide-status")({
           hasDockerEnv: existsSync("/.dockerenv"),
           tokens,
           llm,
-          session: user
-            ? { authenticated: true, id: user.id, email: user.email, name: user.name ?? null }
-            : { authenticated: false, id: null, email: null, name: null },
+          session: { authenticated: true, id: user.id, email: user.email, name: user.name ?? null },
           skills: {
             grokSkills,
             agentRules,

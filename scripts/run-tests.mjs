@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Runs every unit/integration test file sequentially in its own clean Node process
- * with `--test-isolation=none`, preventing Node 23 parent test-runner IPC pipe
- * deadlocks with PGLite WASM workers on Windows while retaining full process isolation.
+ * with `--test-isolation=none`, preventing Node 23/24 parent test-runner IPC pipe
+ * deadlocks with PGLite WASM workers while reporting every failure cleanly.
  */
 import { spawnSync } from "node:child_process";
 
@@ -34,6 +34,8 @@ const TEST_FILES = [
 ];
 
 let passedFiles = 0;
+const failedFiles = [];
+
 for (const file of TEST_FILES) {
   console.log(`\n▶ [test] ${file}`);
   const res = spawnSync(
@@ -42,10 +44,16 @@ for (const file of TEST_FILES) {
     { stdio: "inherit", cwd: process.cwd() },
   );
   if (res.status !== 0) {
-    console.error(`\n✖ [test] Failed in ${file} (exit ${String(res.status)})`);
-    process.exit(res.status ?? 1);
+    console.error(`✖ [test] Failed in ${file} (exit ${String(res.status)})`);
+    failedFiles.push(file);
+  } else {
+    passedFiles += 1;
   }
-  passedFiles += 1;
+}
+
+if (failedFiles.length > 0) {
+  console.error(`\n✖ [test] ${failedFiles.length} test file(s) failed: ${failedFiles.join(", ")}`);
+  process.exit(1);
 }
 
 console.log(`\n✔ [test] All ${passedFiles}/${TEST_FILES.length} test files passed cleanly.`);
