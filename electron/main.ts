@@ -347,7 +347,7 @@ function initAutoUpdater(): void {
   }
   try {
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.autoInstallOnAppQuit = true;
     autoUpdaterInstance = autoUpdater;
 
     autoUpdater.on("checking-for-update", () => {
@@ -417,7 +417,7 @@ async function checkForDesktopUpdates(interactive = false): Promise<UpdateState>
       state: "unsupported",
       version: app.getVersion(),
       checkedAt: new Date().toISOString(),
-      message: "Auto-updates only run in packaged NEXUS IDE releases.",
+      message: "Auto-updates only run in packaged THRYVEXA releases.",
     };
     setUpdateStatus(res);
     if (interactive) {
@@ -635,6 +635,16 @@ async function bootstrapDesktop(): Promise<void> {
     }
     win.show();
     win.focus();
+
+    // Automatically check GitHub Releases for newer THRYVEXA versions after launch + every 4 hours
+    if (app.isPackaged && process.env.THRYVEXA_DISABLE_AUTO_UPDATE_CHECK !== "1") {
+      setTimeout(() => {
+        void checkForDesktopUpdates(false);
+      }, 8_000).unref();
+      setInterval(() => {
+        void checkForDesktopUpdates(false);
+      }, 4 * 60 * 60 * 1000).unref();
+    }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logDesktopLine("MAIN", `Startup failure: ${msg}`);

@@ -65,6 +65,7 @@ async function launchPackagedApp(extraEnv = {}) {
     HOME: VERIFY_HOME,
     TEMP: TMP_DIR,
     TMP: TMP_DIR,
+    THRYVEXA_DISABLE_AUTO_UPDATE_CHECK: "1",
     ...extraEnv,
   };
   delete env.ELECTRON_RUN_AS_NODE;

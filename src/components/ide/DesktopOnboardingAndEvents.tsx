@@ -46,6 +46,8 @@ export function DesktopOnboardingAndEvents({ authenticated = true }: { authentic
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [ollamaOk, setOllamaOk] = useState<boolean | null>(null);
   const [checkingOllama, setCheckingOllama] = useState(false);
+  const [updatePopup, setUpdatePopup] = useState<DesktopUpdateStatus | null>(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
 
   const setSettingsOpen = useTYC((s) => s.setSettingsOpen);
 
@@ -90,14 +92,31 @@ export function DesktopOnboardingAndEvents({ authenticated = true }: { authentic
       }
     });
 
+    void desktop.getUpdateStatus().then((initialUpdate) => {
+      if (!mounted) return;
+      if (
+        initialUpdate.state === "available" ||
+        initialUpdate.state === "downloading" ||
+        initialUpdate.state === "downloaded"
+      ) {
+        setUpdatePopup(initialUpdate);
+      }
+    });
+
     const unsubUpdate = desktop.onUpdateStatus((status: DesktopUpdateStatus) => {
+      if (status.state === "available" || status.state === "downloading" || status.state === "downloaded") {
+        setUpdatePopup(status);
+        if (status.state === "available" && status.version) {
+          setDismissedUpdateVersion((prev) => (prev === status.version ? prev : null));
+        }
+      }
       if (status.state === "available" && status.version) {
-        toast.info(`Update available: THRYVEXA v${status.version}`, {
-          description: "Open Settings -> Desktop & Updates to download when ready.",
+        toast.info(`System update available: THRYVEXA v${status.version}`, {
+          description: "Click Update Now in the update prompt or open Settings -> Desktop & Updates.",
         });
       } else if (status.state === "downloaded") {
         toast.success(`THRYVEXA v${status.version ?? ""} ready to install`, {
-          description: "Restart from Settings -> Desktop & Updates.",
+          description: "Restart THRYVEXA to apply the update.",
         });
       }
     });
@@ -109,7 +128,119 @@ export function DesktopOnboardingAndEvents({ authenticated = true }: { authentic
     };
   }, [desktop, setSettingsOpen, authenticated]);
 
-  if (!desktop || !onboardingOpen) return null;
+  const showUpdateModal = Boolean(
+    updatePopup &&
+      !onboardingOpen &&
+      (updatePopup.state === "downloading" ||
+        updatePopup.state === "downloaded" ||
+        (updatePopup.state === "available" && updatePopup.version !== dismissedUpdateVersion)),
+  );
+
+  if (!desktop || (!onboardingOpen && !showUpdateModal)) return null;
+
+  if (!onboardingOpen && showUpdateModal && updatePopup) {
+    const targetVersion = updatePopup.version || "Latest Release";
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        role="dialog"
+        aria-modal="true"
+        aria-label="THRYVEXA System Update Available"
+      >
+        <div className="tvx-dialog-enter w-full max-w-md rounded-2xl border border-lime-400/40 bg-panel p-6 text-ink shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
+            <div className="flex items-center gap-3">
+              <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+                <Rocket className="size-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-ink">System Update Available</h2>
+                <p className="font-mono text-xs text-mist">
+                  THRYVEXA v{targetVersion} {info?.version ? `(Current: v${info.version})` : ""}
+                </p>
+              </div>
+            </div>
+            {updatePopup.state === "available" ? (
+              <button
+                type="button"
+                aria-label="Dismiss update reminder"
+                onClick={() => setDismissedUpdateVersion(updatePopup.version ?? "dismissed")}
+                className="grid size-8 place-items-center rounded-lg text-mist hover:bg-raised hover:text-ink"
+              >
+                <X className="size-4" />
+              </button>
+            ) : null}
+          </div>
+
+          <div className="mt-4 space-y-3 text-xs text-mist">
+            <p className="leading-relaxed text-ink">
+              {updatePopup.state === "downloaded"
+                ? `THRYVEXA v${targetVersion} has finished downloading and is ready to install.`
+                : updatePopup.state === "downloading"
+                  ? `Downloading THRYVEXA v${targetVersion} from GitHub Releases...`
+                  : `A newer release of THRYVEXA (v${targetVersion}) was published on GitHub. Update your desktop installation to receive the latest features and fixes.`}
+            </p>
+            {updatePopup.state === "downloading" ? (
+              <div className="space-y-1.5">
+                <div className="h-2 overflow-hidden rounded-full bg-void">
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{ width: `${Math.max(4, Math.min(100, updatePopup.percent ?? 0))}%` }}
+                  />
+                </div>
+                <div className="text-right font-mono text-[11px] text-ink">
+                  {updatePopup.percent ?? 0}% downloaded
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+            {updatePopup.state === "available" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setDismissedUpdateVersion(updatePopup.version ?? "dismissed")}
+                  className="h-9 rounded-lg border border-line px-3 text-xs text-mist hover:bg-raised hover:text-ink"
+                >
+                  Remind Me Later
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void desktop.downloadUpdate()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-xs font-semibold text-accent-fg hover:opacity-90"
+                >
+                  <Rocket className="size-3.5" />
+                  Download & Update Now
+                </button>
+              </>
+            ) : null}
+            {updatePopup.state === "downloaded" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setUpdatePopup(null)}
+                  className="h-9 rounded-lg border border-line px-3 text-xs text-mist hover:bg-raised hover:text-ink"
+                >
+                  Install on Quit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void desktop.installUpdateAndRestart()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-4 text-xs font-semibold text-accent-fg hover:opacity-90"
+                >
+                  <CheckCircle2 className="size-3.5" />
+                  Restart & Install Update
+                </button>
+              </>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!onboardingOpen) return null;
 
   const completeOnboarding = async () => {
     await desktop.setOnboardingCompleted(true);
