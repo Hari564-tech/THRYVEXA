@@ -1,33 +1,63 @@
 @import "tailwindcss";
 
+:root {
+  --tvx-bg: #080a08;
+  --tvx-sidebar: #0d100d;
+  --tvx-editor: #101310;
+  --tvx-surface: #151a15;
+  --tvx-surface-elevated: #1b211c;
+  --tvx-surface-hover: #222a22;
+  --tvx-border: #293029;
+  --tvx-border-active: #536047;
+
+  --tvx-lime: #b7ff00;
+  --tvx-lime-hover: #c8ff42;
+  --tvx-lime-muted: #8fca00;
+
+  --tvx-text-primary: #f4f6f2;
+  --tvx-text-secondary: #a1aaa0;
+  --tvx-text-muted: #858d84;
+
+  --tvx-success: #35d07f;
+  --tvx-error: #ff5b62;
+  --tvx-warning: #ffbf47;
+  --tvx-info: #64b5ff;
+
+  --tvx-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --tvx-dur-micro: 140ms;
+  --tvx-dur-panel: 200ms;
+  --tvx-dur-dialog: 200ms;
+  --tvx-dur-view: 220ms;
+}
+
 @theme {
-  --color-void: #070a11;
-  --color-panel: #0c111c;
-  --color-raised: #131a29;
-  --color-hover: #1a2336;
-  --color-ink: #eef2f8;
-  --color-mist: #94a3b8;
-  --color-dim: #64748b;
-  --color-line: #1e273a;
-  --color-accent: #3b82f6;
-  --color-accent-fg: #f8fafc;
-  --color-violet: #8b5cf6;
-  --color-ok: #22c55e;
-  --color-danger: #ef4444;
-  --color-amber: #eab308;
+  --color-void: var(--tvx-bg);
+  --color-panel: var(--tvx-sidebar);
+  --color-raised: var(--tvx-surface);
+  --color-hover: var(--tvx-surface-hover);
+  --color-ink: var(--tvx-text-primary);
+  --color-mist: var(--tvx-text-secondary);
+  --color-dim: var(--tvx-text-muted);
+  --color-line: var(--tvx-border);
+  --color-accent: var(--tvx-lime);
+  --color-accent-fg: #080a08;
+  --color-violet: var(--tvx-info);
+  --color-ok: var(--tvx-success);
+  --color-danger: var(--tvx-error);
+  --color-amber: var(--tvx-warning);
   --color-ember: #f97316;
 
-  --font-sans: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+  --font-sans: "Geist", "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Geist", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 24px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
 
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-smooth-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -697,49 +727,106 @@
 }
 
 /* ==========================================================================
-   NEXUS IDE V2 Theme, Accent, Density & Motion System
+   THRYVEXA Theme, Accent, Density & Motion System
    ========================================================================== */
 
 html.light {
   color-scheme: light;
-  --color-void: #f5f7fb;
-  --color-panel: #ffffff;
-  --color-raised: #eef2f7;
-  --color-hover: #e2e8f0;
-  --color-ink: #0f172a;
-  --color-mist: #475569;
-  --color-dim: #64748b;
-  --color-line: #dbe2ec;
-  --color-accent-fg: #ffffff;
+  --tvx-bg: #f6f8f4;
+  --tvx-sidebar: #ffffff;
+  --tvx-editor: #fbfcf9;
+  --tvx-surface: #ecf0e8;
+  --tvx-surface-elevated: #e3e8de;
+  --tvx-surface-hover: #d8dfd2;
+  --tvx-border: #d0d7ca;
+  --tvx-border-active: #73942a;
+  --tvx-lime: #5a8200;
+  --tvx-lime-hover: #4b6e00;
+  --tvx-lime-muted: #729c14;
+  --tvx-text-primary: #0d100d;
+  --tvx-text-secondary: #434b42;
+  --tvx-text-muted: #656e64;
+  --color-accent-fg: #f4f6f2;
 }
 
 html.light ::selection {
-  background: rgb(59 130 246 / 0.2);
+  background: rgb(90 130 0 / 0.18);
   color: var(--color-ink);
 }
 
 html.light .build-bar {
-  background: rgb(15 23 42 / 0.08);
+  background: rgb(13 16 13 / 0.08);
+}
+
+html[data-accent="lime"] {
+  --color-accent: var(--tvx-lime);
 }
 
 html[data-accent="blue"] {
-  --color-accent: #3b82f6;
+  --color-accent: #64b5ff;
+  --color-accent-fg: #080a08;
 }
 
 html[data-accent="violet"] {
   --color-accent: #8b5cf6;
+  --color-accent-fg: #f4f6f2;
 }
 
 html[data-accent="emerald"] {
-  --color-accent: #10b981;
+  --color-accent: #35d07f;
+  --color-accent-fg: #080a08;
 }
 
 html[data-accent="amber"] {
-  --color-accent: #f59e0b;
+  --color-accent: #ffbf47;
+  --color-accent-fg: #080a08;
 }
 
 html[data-density="compact"] {
   font-size: 13.5px;
+}
+
+/* Shared THRYVEXA Motion Transitions (120-260ms, GPU-composited) */
+@keyframes tvx-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tvx-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.tvx-panel-enter {
+  animation: tvx-panel-in var(--tvx-dur-panel) var(--tvx-ease) both;
+}
+
+.tvx-dialog-enter {
+  animation: tvx-dialog-in var(--tvx-dur-dialog) var(--tvx-ease) both;
+}
+
+.tvx-interactive {
+  transition:
+    background-color var(--tvx-dur-micro) var(--tvx-ease),
+    border-color var(--tvx-dur-micro) var(--tvx-ease),
+    color var(--tvx-dur-micro) var(--tvx-ease),
+    transform var(--tvx-dur-micro) var(--tvx-ease);
+}
+
+.tvx-interactive:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 html[data-reduced-motion="true"] *,
@@ -749,4 +836,35 @@ html[data-reduced-motion="true"] *::after {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
+}
+
+/* THRYVEXA desktop post-install & splash reveal animation */
+@keyframes thryvexa-logo-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.9) translateY(8px);
+    filter: brightness(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: brightness(1);
+  }
+}
+
+@keyframes thryvexa-sheen {
+  0% {
+    transform: translateX(-140%);
+  }
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+.thryvexa-reveal {
+  animation: thryvexa-logo-enter 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.thryvexa-sheen-overlay {
+  animation: thryvexa-sheen 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.4s forwards;
 }

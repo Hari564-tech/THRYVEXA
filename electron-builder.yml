@@ -1,0 +1,84 @@
+appId: com.trayayukticore.thryvexa
+productName: THRYVEXA
+copyright: Copyright © 2026 Traya Yukti Core
+directories:
+  buildResources: build
+  output: dist-electron
+asar: true
+compression: normal
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+files:
+  - dist-electron-main/**/*
+  - package.json
+  - "!**/node_modules/**"
+  - "!.git/**"
+  - "!.vercel/**"
+  - "!.output/**"
+  - "!.nitro/**"
+  - "!.nexus-data/**"
+  - "!src/**"
+  - "!screenshots/**"
+extraResources:
+  - from: .desktop-output
+    to: backend
+    filter:
+      - "**/*"
+  - from: node_modules/@electric-sql/pglite/dist
+    to: pglite
+    filter:
+      - "*.data"
+      - "*.wasm"
+  - from: build/icon.ico
+    to: icon.ico
+  - from: build/icon.png
+    to: icon.png
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: THRYVEXA
+  uninstallDisplayName: THRYVEXA
+  deleteAppDataOnUninstall: false
+  artifactName: THRYVEXA-Setup-${version}-${arch}.${ext}
+portable:
+  artifactName: THRYVEXA-Portable-${version}-${arch}.${ext}
+mac:
+  icon: build/icon.png
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+    - target: zip
+      arch:
+        - x64
+        - arm64
+  artifactName: THRYVEXA-${version}-${arch}.${ext}
+dmg:
+  title: THRYVEXA ${version}
+linux:
+  icon: build/icon.png
+  category: Development
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  artifactName: THRYVEXA-${version}-${arch}.${ext}
+publish:
+  provider: github
+  owner: Hari564-tech
+  repo: THRYVEXA

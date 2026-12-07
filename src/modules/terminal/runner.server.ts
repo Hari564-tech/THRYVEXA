@@ -116,9 +116,14 @@ const WORKSPACE_NODE_BIN_MAP: Record<string, string> = {
 function findNpmFamilyCli(binName: "npm" | "npx"): string | null {
   const file = binName === "npm" ? "npm-cli.js" : "npx-cli.js";
   const nodeDir = dirname(process.execPath);
+  const pathDirs = (process.env.PATH ?? "")
+    .split(process.platform === "win32" ? ";" : ":")
+    .filter(Boolean);
   const candidates = [
     join(nodeDir, "node_modules", "npm", "bin", file),
     join(nodeDir, "..", "lib", "node_modules", "npm", "bin", file),
+    ...pathDirs.map((dir) => join(dir, "node_modules", "npm", "bin", file)),
+    ...pathDirs.map((dir) => join(dir, "..", "lib", "node_modules", "npm", "bin", file)),
   ];
   for (const c of candidates) {
     if (existsSync(c)) return c;
@@ -130,23 +135,26 @@ function resolveExecutableInvocation(
   bin: string,
   args: string[],
   workspaceRoot: string,
-): { spawnBin: string; spawnArgs: string[] } {
+): { spawnBin: string; spawnArgs: string[]; extraEnv?: Record<string, string> } {
   const lower = bin.toLowerCase();
+  const isElectronBinary =
+    process.env.NEXUS_DESKTOP === "1" || Boolean((process.versions as Record<string, unknown>).electron);
+  const nodeChildEnv = isElectronBinary ? { ELECTRON_RUN_AS_NODE: "1" } : undefined;
   if (lower === "node") {
-    return { spawnBin: process.execPath, spawnArgs: args };
+    return { spawnBin: process.execPath, spawnArgs: args, extraEnv: nodeChildEnv };
   }
   if (lower === "npm" || lower === "npx") {
     const cli = findNpmFamilyCli(lower);
     if (!cli) {
       throw new CommandBlockedError(`Direct Node ${lower} CLI entrypoint unavailable without shell.`);
     }
-    return { spawnBin: process.execPath, spawnArgs: [cli, ...args] };
+    return { spawnBin: process.execPath, spawnArgs: [cli, ...args], extraEnv: nodeChildEnv };
   }
   const pkgEntry = WORKSPACE_NODE_BIN_MAP[lower];
   if (pkgEntry) {
     const full = join(workspaceRoot, "node_modules", pkgEntry);
     if (existsSync(full)) {
-      return { spawnBin: process.execPath, spawnArgs: [full, ...args] };
+      return { spawnBin: process.execPath, spawnArgs: [full, ...args], extraEnv: nodeChildEnv };
     }
   }
   return { spawnBin: bin, spawnArgs: args };
@@ -297,7 +305,11 @@ export async function runRestrictedCommand(options: {
     return res;
   }
 
-  const { spawnBin, spawnArgs } = resolveExecutableInvocation(bin, args, options.workspaceRoot);
+  const { spawnBin, spawnArgs, extraEnv } = resolveExecutableInvocation(
+    bin,
+    args,
+    options.workspaceRoot,
+  );
 
   return new Promise<RunnerResult>((resolve, reject) => {
     let stdout = "";
@@ -307,7 +319,7 @@ export async function runRestrictedCommand(options: {
 
     const child = spawn(spawnBin, spawnArgs, {
       cwd,
-      env: scrubbedChildEnv(),
+      env: extraEnv ? { ...scrubbedChildEnv(), ...extraEnv } : scrubbedChildEnv(),
       shell: false,
       stdio: ["ignore", "pipe", "pipe"],
     });

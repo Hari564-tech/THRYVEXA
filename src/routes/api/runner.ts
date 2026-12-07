@@ -14,6 +14,7 @@ import {
   recordRunnerAudit,
   runRestrictedCommand,
 } from "@/modules/terminal/runner.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 import { getSql } from "@/lib/db";
 
 const SSE_HEADERS = {
@@ -63,10 +64,12 @@ export const Route = createFileRoute("/api/runner")({
         const wantsStream =
           body?.stream === true || request.headers.get("accept")?.includes("text/event-stream");
 
+        const activeRoot = resolveActiveWorkspaceRoot();
+
         if (!wantsStream) {
           try {
             const result = await runRestrictedCommand({
-              workspaceRoot: process.cwd(),
+              workspaceRoot: activeRoot,
               command,
               relativeCwd: body?.cwd,
               approved: Boolean(body?.approved),
@@ -113,7 +116,7 @@ export const Route = createFileRoute("/api/runner")({
             };
             try {
               const result = await runRestrictedCommand({
-                workspaceRoot: process.cwd(),
+                workspaceRoot: activeRoot,
                 command,
                 relativeCwd: body?.cwd,
                 approved: Boolean(body?.approved),

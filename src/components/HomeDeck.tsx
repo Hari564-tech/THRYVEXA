@@ -36,8 +36,13 @@ export function HomeDeck() {
         <div className="flex min-w-0 items-center gap-3">
           <LogoGlyph className="size-9 shrink-0" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-ink">TYC AI</p>
-            <p className="truncate text-xs text-dim">Traya Yukti Core</p>
+            <p
+              className="truncate text-sm font-bold tracking-[0.12em] text-ink uppercase"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              THRYVEXA
+            </p>
+            <p className="truncate text-xs text-dim">Powered by Traya Yukti Core</p>
           </div>
         </div>
         <p className="shrink-0 rounded-full border border-line bg-panel px-2.5 py-1 text-xs text-mist">

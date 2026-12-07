@@ -29,6 +29,7 @@ import {
 } from "./ide/IdeFeatureViews";
 import { CustomAgentBuilder } from "./ide/CustomAgentBuilder";
 import { DeployReadinessPanel } from "./ide/DeployReadinessPanel";
+import { DesktopOnboardingAndEvents } from "./ide/DesktopOnboardingAndEvents";
 import { GitSyncPanel } from "./ide/GitSyncPanel";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
 import { TopNav } from "./ide/TopNav";
@@ -83,8 +84,13 @@ export function Workspace() {
             >
               <Menu className="size-5" />
             </button>
-            <LogoGlyph className="size-7 shrink-0" />
-            <div className="truncate text-sm font-semibold">NEXUS IDE</div>
+            <LogoGlyph className="size-6 shrink-0" />
+            <div
+              className="truncate text-sm font-bold tracking-[0.12em] uppercase"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              THRYVEXA
+            </div>
           </div>
           {branch ? (
             <span className="max-w-32 truncate rounded border border-line bg-void px-2 py-0.5 font-mono text-[10px] text-mist">
@@ -147,6 +153,7 @@ export function Workspace() {
       )}
 
       <CommandPalette />
+      <DesktopOnboardingAndEvents />
       <SettingsDialog />
     </div>
   );

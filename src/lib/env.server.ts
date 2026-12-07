@@ -12,6 +12,14 @@ export function ensureLocalEnvLoaded(): void {
   try {
     const loadEnv = (process as unknown as { loadEnvFile?: (path?: string) => void }).loadEnvFile;
     if (typeof loadEnv === "function") {
+      const desktopUserData = process.env.NEXUS_USER_DATA_DIR?.trim();
+      if (desktopUserData) {
+        try {
+          loadEnv(`${desktopUserData}/.env`);
+        } catch {
+          /* desktop .env is optional */
+        }
+      }
       loadEnv(".env");
     }
   } catch {

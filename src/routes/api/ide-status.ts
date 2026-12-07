@@ -9,13 +9,18 @@ import { usageTokens } from "@/lib/workspace.server";
 import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
 import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
+import {
+  getActiveWorkspaceDisplayName,
+  isDesktopMode,
+  resolveActiveWorkspaceRoot,
+} from "@/modules/workspace/workspace-root.server";
 
 const execFileAsync = promisify(execFile);
 
-async function safeGit(args: string[]): Promise<string | null> {
+async function safeGit(args: string[], cwd = resolveActiveWorkspaceRoot()): Promise<string | null> {
   try {
     const { stdout } = await execFileAsync("git", args, {
-      cwd: process.cwd(),
+      cwd,
       timeout: 3000,
     });
     return stdout.trim() || null;
@@ -48,12 +53,12 @@ export const Route = createFileRoute("/api/ide-status")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const root = process.cwd();
+        const root = resolveActiveWorkspaceRoot();
         const hasByok = Boolean(extractOpenRouterByokKey(request));
         const [branch, headSha, dirtyRaw, llm, tokens, user] = await Promise.all([
-          safeGit(["rev-parse", "--abbrev-ref", "HEAD"]),
-          safeGit(["rev-parse", "--short", "HEAD"]),
-          safeGit(["status", "--porcelain"]),
+          safeGit(["rev-parse", "--abbrev-ref", "HEAD"], root),
+          safeGit(["rev-parse", "--short", "HEAD"], root),
+          safeGit(["status", "--porcelain"], root),
           Promise.resolve(llmStatus(hasByok)),
           usageTokens(),
           resolveRequestUser(request).catch(() => null),
@@ -70,7 +75,10 @@ export const Route = createFileRoute("/api/ide-status")({
 
         return Response.json({
           ok: true,
-          workspaceName: "NEXUS IDE · TYC OPUS",
+          workspaceName: isDesktopMode()
+            ? `THRYVEXA · ${getActiveWorkspaceDisplayName(root)}`
+            : `THRYVEXA · ${getActiveWorkspaceDisplayName(root)}`,
+          workspaceRoot: root,
           branch: branch ?? "uninitialized",
           headSha: headSha ?? "none",
           dirtyCount: changedFiles.length,

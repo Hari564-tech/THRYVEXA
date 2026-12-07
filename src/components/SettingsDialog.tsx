@@ -18,6 +18,7 @@ import {
   Lock,
   Mail,
   MessagesSquare,
+  Monitor,
   Palette,
   PenTool,
   Plus,
@@ -49,6 +50,7 @@ import {
   WorkspaceSettingsSection,
 } from "@/components/settings/SettingsSectionsV2";
 import { OllamaSettingsPanel } from "@/components/settings/OllamaSettingsPanel";
+import { DesktopSettingsPanel } from "@/components/settings/DesktopSettingsPanel";
 import {
   APP_CATALOG,
   DATADOG_SITES,
@@ -76,6 +78,8 @@ const SECTIONS = [
   { id: "infrastructure", label: "Server & Infra", icon: Server },
   { id: "integrations", label: "Integrations", icon: MessagesSquare },
   { id: "privacy", label: "Privacy & Data", icon: Lock },
+  { id: "desktop", label: "Desktop & Updates", icon: Monitor },
+  { id: "about", label: "About THRYVEXA", icon: Rocket },
   { id: "advanced", label: "Advanced", icon: Wrench },
 ] as const;
 
@@ -127,11 +131,11 @@ export function SettingsDialog() {
       >
         <header className="flex items-start gap-3 border-b border-line px-4 py-4 sm:px-5">
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-lg font-semibold tracking-tight">
-              NEXUS IDE Settings Center
+            <h2 id={titleId} className="text-lg font-semibold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+              THRYVEXA Settings
             </h2>
             <p className="mt-0.5 text-sm text-mist">
-              Configure appearance, models, BYOK keys, 15 agents, workspace policy, infrastructure & integrations for {TYC_PROJECT}.
+              Configure appearance, models, BYOK keys, 15 agents, workspace policy, desktop runtime &amp; integrations · Powered by Traya Yukti Core.
             </p>
           </div>
           <ConnectionSummary />
@@ -182,9 +186,40 @@ export function SettingsDialog() {
               />
             )}
             {section === "privacy" && <PrivacyDataSection onClose={() => setOpen(false)} />}
+            {section === "desktop" && <DesktopSettingsPanel />}
+            {section === "about" && <AboutThryvexaSection />}
             {section === "advanced" && <AdvancedSettingsSection />}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function AboutThryvexaSection() {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-line bg-void p-6 text-center">
+        <div className="mx-auto max-w-xs overflow-hidden rounded-xl border border-line bg-black p-3">
+          <img
+            src="/thryvexa-logo.jpg"
+            alt="THRYVEXA — Powered by Traya Yukti Core"
+            className="mx-auto block h-auto w-full rounded-md object-contain"
+          />
+        </div>
+        <h3 className="mt-4 text-lg font-bold tracking-[0.14em] text-ink uppercase" style={{ fontFamily: "var(--font-display)" }}>
+          THRYVEXA
+        </h3>
+        <p className="mt-1 text-xs font-medium tracking-wider text-accent uppercase">
+          Autonomous AI Development Platform
+        </p>
+        <p className="mt-2 text-sm text-ink">Build Beyond Limits.</p>
+        <p className="mt-1 text-xs text-mist">Powered by Traya Yukti Core</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="Product Architecture" value="Electron + TanStack + Nitro" />
+        <Stat label="Autonomous Runtime" value="15 Specialized AI Agents" />
+        <Stat label="Persistence" value="PGLite / PostgreSQL + Better Auth" />
       </div>
     </div>
   );

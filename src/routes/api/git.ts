@@ -14,6 +14,7 @@ import { requireApiUser } from "@/modules/security/auth-session.server";
 import { PathSecurityError } from "@/modules/security/path-guard";
 import { redactSecrets } from "@/modules/security/redact";
 import { recordRunnerAudit } from "@/modules/terminal/runner.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 export const Route = createFileRoute("/api/git")({
   server: {
@@ -28,7 +29,7 @@ export const Route = createFileRoute("/api/git")({
           return Response.json({ ok: false, error: "Authentication error." }, { status: 500 });
         }
 
-        const snapshot = await getWorkspaceGitStatus(process.cwd());
+        const snapshot = await getWorkspaceGitStatus(resolveActiveWorkspaceRoot());
         return Response.json(snapshot);
       },
 
@@ -55,10 +56,12 @@ export const Route = createFileRoute("/api/git")({
         const sql = await getSql();
         await ensureProjectUserProfile(sql, user);
 
+        const activeRoot = resolveActiveWorkspaceRoot();
+
         try {
           if (body?.action === "commit") {
             const res = await createLocalGitCommit({
-              workspaceRoot: process.cwd(),
+              workspaceRoot: activeRoot,
               message: body.message ?? "",
               paths: body.paths,
             });
@@ -68,7 +71,7 @@ export const Route = createFileRoute("/api/git")({
 
           if (body?.action === "push") {
             const res = await pushBranchWithApproval({
-              workspaceRoot: process.cwd(),
+              workspaceRoot: activeRoot,
               approved: Boolean(body.approved),
             });
             await recordRunnerAudit(user.id, `git push ${res.branch}`, "approval_required", res.ok, sql);
@@ -77,7 +80,7 @@ export const Route = createFileRoute("/api/git")({
 
           if (body?.action === "create_pr") {
             const res = await createPullRequestWithApproval({
-              workspaceRoot: process.cwd(),
+              workspaceRoot: activeRoot,
               title: body.title ?? "",
               body: body.body,
               approved: Boolean(body.approved),

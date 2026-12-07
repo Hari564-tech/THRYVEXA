@@ -2,14 +2,17 @@ import { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Copy,
   Globe,
   Play,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Terminal as TerminalIcon,
   Trash2,
   X,
 } from "lucide-react";
+import { toast } from "sonner";
 import { useIdeStore, type BottomTab } from "@/lib/ide-store";
 import { classifyCommand } from "@/modules/security/command-policy";
 import { cn } from "@/lib/utils";
@@ -42,7 +45,25 @@ export function BottomPanel() {
   const runAutoRepair = useIdeStore((s) => s.runAutoRepair);
 
   const [cmdInput, setCmdInput] = useState("");
+  const [logFilter, setLogFilter] = useState("");
   const policyPreview = cmdInput.trim() ? classifyCommand(cmdInput) : null;
+
+  const copyActiveLogs = () => {
+    const channel = bottomTab === "tests" ? "terminal" : bottomTab;
+    const text = logs
+      .filter((l) => (channel === "problems" ? false : l.channel === channel))
+      .map((l) => l.text)
+      .join("\n");
+    const out =
+      bottomTab === "problems"
+        ? diagnostics.map((d) => `${d.severity.toUpperCase()} ${d.file}:${d.line}:${d.column} ${d.message}`).join("\n")
+        : text;
+    if (!out) {
+      toast.info("No logs to copy in this panel.");
+      return;
+    }
+    void navigator.clipboard.writeText(out).then(() => toast.success("Copied panel logs"));
+  };
 
   const submitCommand = async () => {
     const raw = cmdInput.trim();
@@ -91,6 +112,17 @@ export function BottomPanel() {
           })}
         </div>
         <div className="flex shrink-0 items-center gap-1">
+          <div className="hidden items-center gap-1 rounded border border-line bg-void px-1.5 sm:flex">
+            <Search className="size-3 text-dim" />
+            <input
+              type="search"
+              aria-label="Filter panel output"
+              value={logFilter}
+              onChange={(e) => setLogFilter(e.target.value)}
+              placeholder="Filter..."
+              className="h-6 w-24 bg-transparent text-[11px] text-ink outline-none placeholder:text-dim"
+            />
+          </div>
           <button
             type="button"
             disabled={runnerExecuting}
@@ -100,6 +132,15 @@ export function BottomPanel() {
           >
             <Play className="size-2.5 text-accent" />
             Typecheck
+          </button>
+          <button
+            type="button"
+            aria-label={`Copy ${bottomTab} logs`}
+            onClick={copyActiveLogs}
+            className="grid size-7 shrink-0 place-items-center rounded text-dim hover:bg-raised hover:text-ink"
+            title="Copy channel logs"
+          >
+            <Copy className="size-3.5" />
           </button>
           {(bottomTab === "terminal" || bottomTab === "output" || bottomTab === "build" || bottomTab === "network") && (
             <button
@@ -126,7 +167,11 @@ export function BottomPanel() {
                 </span>
               </div>
               {logs
-                .filter((l) => l.channel === "terminal")
+                .filter(
+                  (l) =>
+                    l.channel === "terminal" &&
+                    (!logFilter.trim() || l.text.toLowerCase().includes(logFilter.trim().toLowerCase())),
+                )
                 .map((l) => (
                   <pre
                     key={l.id}

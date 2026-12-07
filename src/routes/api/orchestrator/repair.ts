@@ -18,6 +18,7 @@ import {
   CommandApprovalRequiredError,
   CommandBlockedError,
 } from "@/modules/terminal/runner.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 export const Route = createFileRoute("/api/orchestrator/repair")({
   server: {
@@ -51,14 +52,15 @@ export const Route = createFileRoute("/api/orchestrator/repair")({
             groqKey: process.env.GROQ_API_KEY,
             geminiKey: process.env.GEMINI_API_KEY,
           };
-          let projectWorkspaceRoot = process.cwd();
+          const baseRoot = resolveActiveWorkspaceRoot();
+          let projectWorkspaceRoot = baseRoot;
           if (project.workspacePath && project.workspacePath !== ".") {
             try {
-              const safe = resolveSafeWorkspacePath(process.cwd(), project.workspacePath);
+              const safe = resolveSafeWorkspacePath(baseRoot, project.workspacePath);
               mkdirSync(safe.absolutePath, { recursive: true });
               projectWorkspaceRoot = safe.absolutePath;
             } catch {
-              projectWorkspaceRoot = process.cwd();
+              projectWorkspaceRoot = baseRoot;
             }
           }
           const report = await runSelfCorrectionRepairLoop({

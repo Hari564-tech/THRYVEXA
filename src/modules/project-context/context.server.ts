@@ -4,6 +4,7 @@ import type { AgentMemoryScope } from "../agents/types.ts";
 import { listWorkspaceTree, readWorkspaceFile, type WorkspaceTreeNode } from "../file-system/workspace-reader.server.ts";
 import { getProjectForUser, type SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
+import { resolveActiveWorkspaceRoot } from "../workspace/workspace-root.server.ts";
 
 export const MemoryScopeSchema = z.enum([
   "architecture",
@@ -112,7 +113,7 @@ function collectFilePaths(nodes: WorkspaceTreeNode[], out: string[], limit: numb
 export async function indexWorkspaceProject(
   userId: string,
   projectId: string,
-  workspaceRoot = process.cwd(),
+  workspaceRoot = resolveActiveWorkspaceRoot(),
   sqlOverride?: SqlClient,
 ): Promise<{ indexedCount: number; totalSymbols: number }> {
   const sql = await resolveSql(sqlOverride);

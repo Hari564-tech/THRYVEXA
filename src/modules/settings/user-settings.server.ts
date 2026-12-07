@@ -3,7 +3,7 @@ import { RoutingModeSchema, type RoutingMode } from "../model-gateway/types.ts";
 import { ensureProjectUserProfile, type SqlClient } from "../projects/projects.server.ts";
 
 export const ThemePreferenceSchema = z.enum(["dark", "light", "system"]);
-export const AccentColorSchema = z.enum(["blue", "violet", "emerald", "amber"]);
+export const AccentColorSchema = z.enum(["lime", "blue", "violet", "emerald", "amber"]);
 export const UiDensitySchema = z.enum(["comfortable", "compact"]);
 export const ChatModeSchema = z.enum(["ask", "plan", "build", "debug", "review", "agent"]);
 
@@ -35,9 +35,9 @@ export const RoleModelsSchema = z
 
 export const LayoutAndUiPreferencesSchema = z.object({
   theme: ThemePreferenceSchema.default("dark"),
-  accent: AccentColorSchema.default("blue"),
+  accent: AccentColorSchema.default("lime"),
   editorFontSize: z.number().int().min(10).max(24).default(13),
-  editorFontFamily: z.enum(["IBM Plex Mono", "JetBrains Mono", "Fira Code", "monospace"]).default("IBM Plex Mono"),
+  editorFontFamily: z.enum(["JetBrains Mono", "IBM Plex Mono", "Fira Code", "monospace"]).default("JetBrains Mono"),
   editorWordWrap: z.boolean().default(true),
   density: UiDensitySchema.default("comfortable"),
   reducedMotion: z.boolean().default(false),

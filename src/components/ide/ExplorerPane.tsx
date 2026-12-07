@@ -14,6 +14,7 @@ import {
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
+import { switchDesktopWorkspaceFolder, useNexusDesktop } from "@/lib/desktop-bridge";
 import type { WorkspaceTreeNode } from "@/modules/file-system/workspace-reader.server";
 import { cn } from "@/lib/utils";
 
@@ -194,6 +195,7 @@ export function ExplorerPane() {
   const [renamingFrom, setRenamingFrom] = useState<string | null>(null);
   const [renameToInput, setRenameToInput] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const desktop = useNexusDesktop();
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-panel">
@@ -248,6 +250,28 @@ export function ExplorerPane() {
           >
             <RefreshCw className={cn("size-3.5", treeLoading && "animate-spin")} />
           </button>
+          {desktop ? (
+            <button
+              type="button"
+              aria-label="Open local workspace folder"
+              onClick={() => {
+                void desktop.openFolderDialog().then(async (chosen) => {
+                  if (chosen) {
+                    const res = await switchDesktopWorkspaceFolder(chosen);
+                    if (res.ok) {
+                      useIdeStore.setState({ tabs: [], activeTabPath: null });
+                      await useIdeStore.getState().loadTree();
+                      toast.success(`Opened workspace: ${res.path}`);
+                    }
+                  }
+                });
+              }}
+              className="grid size-7 place-items-center rounded text-accent hover:bg-raised"
+              title="Open local folder..."
+            >
+              <FolderOpen className="size-3.5" />
+            </button>
+          ) : null}
         </div>
       </div>
 

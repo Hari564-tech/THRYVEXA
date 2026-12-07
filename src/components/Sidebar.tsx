@@ -153,8 +153,10 @@ export function Sidebar() {
                   aria-current={selected ? "page" : undefined}
                   onClick={() => setView(item.id)}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs transition-colors",
-                    selected ? "bg-raised font-medium text-ink" : "text-mist hover:bg-raised hover:text-ink",
+                    "tvx-interactive relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs",
+                    selected
+                      ? "bg-raised font-medium text-ink before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent"
+                      : "text-mist hover:bg-raised hover:text-ink",
                     collapsed && "justify-center px-0",
                   )}
                 >
@@ -168,7 +170,7 @@ export function Sidebar() {
               title="Files"
               onClick={openExplorerFiles}
               className={cn(
-                "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-mist hover:bg-raised hover:text-ink",
+                "tvx-interactive flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-mist hover:bg-raised hover:text-ink",
                 collapsed && "justify-center px-0",
               )}
             >
@@ -180,7 +182,7 @@ export function Sidebar() {
               title="MCP Integrations"
               onClick={() => setSettingsOpen(true)}
               className={cn(
-                "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-mist hover:bg-raised hover:text-ink",
+                "tvx-interactive flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs text-mist hover:bg-raised hover:text-ink",
                 collapsed && "justify-center px-0",
               )}
             >
@@ -190,7 +192,7 @@ export function Sidebar() {
           </div>
 
           {!collapsed && (
-            <div className="mt-4 px-2 pb-1 text-[10px] font-medium tracking-wider text-dim uppercase">TYC Rooms</div>
+            <div className="mt-4 px-2 pb-1 text-[10px] font-medium tracking-wider text-dim uppercase">Traya Core</div>
           )}
           <div className="mt-0.5 space-y-0.5">
             {TYC_ROOMS_NAV.map((item) => {
@@ -204,12 +206,14 @@ export function Sidebar() {
                   aria-current={selected ? "page" : undefined}
                   onClick={() => setView(item.id)}
                   className={cn(
-                    "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs transition-colors",
-                    selected ? "bg-raised font-medium text-ink" : "text-mist hover:bg-raised hover:text-ink",
+                    "tvx-interactive relative flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-xs",
+                    selected
+                      ? "bg-raised font-medium text-ink before:absolute before:top-1.5 before:bottom-1.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent"
+                      : "text-mist hover:bg-raised hover:text-ink",
                     collapsed && "justify-center px-0",
                   )}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  <Icon className={cn("size-4 shrink-0", selected && "text-accent")} />
                   {!collapsed && <span className="truncate">{item.label}</span>}
                 </button>
               );

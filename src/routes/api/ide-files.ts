@@ -21,6 +21,10 @@ import { ProjectForbiddenError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { PathSecurityError } from "@/modules/security/path-guard";
 import { redactSecrets } from "@/modules/security/redact";
+import {
+  getActiveWorkspaceDisplayName,
+  resolveActiveWorkspaceRoot,
+} from "@/modules/workspace/workspace-root.server";
 
 function errStatus(err: unknown): number {
   if (err instanceof UnauthorizedError) return 401;
@@ -37,14 +41,15 @@ export const Route = createFileRoute("/api/ide-files")({
       GET: async ({ request }) => {
         const url = new URL(request.url);
         const action = url.searchParams.get("action") ?? "tree";
-        const workspaceRoot = process.cwd();
+        const workspaceRoot = resolveActiveWorkspaceRoot();
 
         try {
           if (action === "tree") {
             const tree = listWorkspaceTree(workspaceRoot, 5);
             return Response.json({
               ok: true,
-              rootName: "TYC OPUS OPENSOURCE",
+              rootName: getActiveWorkspaceDisplayName(workspaceRoot),
+              workspaceRoot,
               ...tree,
             });
           }
@@ -76,7 +81,7 @@ export const Route = createFileRoute("/api/ide-files")({
       },
 
       POST: async ({ request }) => {
-        const workspaceRoot = process.cwd();
+        const workspaceRoot = resolveActiveWorkspaceRoot();
         try {
           const user = await requireApiUser(request);
           const body = (await request.json().catch(() => null)) as {

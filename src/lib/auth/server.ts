@@ -69,10 +69,14 @@ function previewAuthSecret(): string {
     !process.env.DATABASE_URL?.trim() &&
     !process.env.NODE_TEST_CONTEXT &&
     process.env.PGLITE_MEMORY !== "1" &&
-    process.env.NODE_ENV !== "production";
+    (process.env.NODE_ENV !== "production" || process.env.NEXUS_DESKTOP === "1");
   if (canPersistLocal) {
     try {
-      const dir = join(process.cwd(), ".nexus-data");
+      const dir =
+        process.env.NEXUS_AUTH_DATA_DIR?.trim() ||
+        (process.env.NEXUS_USER_DATA_DIR?.trim()
+          ? join(process.env.NEXUS_USER_DATA_DIR.trim(), "auth")
+          : join(process.cwd(), ".nexus-data"));
       const file = join(dir, ".auth-dev-secret");
       if (existsSync(file)) {
         const stored = readFileSync(file, "utf8").trim();
@@ -150,8 +154,25 @@ const baseURL = explicitBaseURL ?? {
 
 // Origins Better Auth accepts on credentialed POSTs (sign-up/sign-in, etc.).
 // Missing entries here surface as FORBIDDEN "Invalid origin".
+const explicitOrigins: string[] = [];
+if (explicitBaseURL) {
+  explicitOrigins.push(explicitBaseURL);
+  try {
+    const parsed = new URL(explicitBaseURL);
+    if (parsed.port) {
+      explicitOrigins.push(
+        `${parsed.protocol}//localhost:${parsed.port}`,
+        `${parsed.protocol}//127.0.0.1:${parsed.port}`,
+        `${parsed.protocol}//[::1]:${parsed.port}`,
+      );
+    }
+  } catch {
+    /* ignore invalid BETTER_AUTH_URL */
+  }
+}
+
 const trustedOrigins: string[] = explicitBaseURL
-  ? [explicitBaseURL, ...LOCAL_DEV_ORIGINS]
+  ? Array.from(new Set([...explicitOrigins, ...LOCAL_DEV_ORIGINS]))
   : [
       // Host wildcards (matched against Origin's host)
       ...previewAllowedHosts,
@@ -159,6 +180,10 @@ const trustedOrigins: string[] = explicitBaseURL
       ...previewAllowedHosts.flatMap((host) => [`https://${host}`, `http://${host}`]),
       ...LOCAL_DEV_ORIGINS,
     ];
+
+const useDesktopHttpCookies =
+  process.env.NEXUS_DESKTOP === "1" && (!explicitBaseURL || explicitBaseURL.startsWith("http://"));
+const cookieNamespace = useDesktopHttpCookies ? "nexus-auth" : "__Host-grok-auth";
 
 const databaseUrl = env("DATABASE_URL");
 
@@ -181,7 +206,7 @@ const database = databaseUrl
   : { dialect: pgliteDialect(() => getPglite()), type: "postgres" as const };
 
 /** Session token cookie name — also read by the live-preview popup completion page. */
-export const SESSION_TOKEN_COOKIE = "__Host-grok-auth.session_token";
+export const SESSION_TOKEN_COOKIE = `${cookieNamespace}.session_token`;
 
 // Built separately so the `betterAuth({...})` call stays easy to edit without
 // breaking brackets (models often trip on the conditional plugin spread).
@@ -255,12 +280,12 @@ export const auth = betterAuth({
   // `http://localhost`, so local dev still works.)
   advanced: {
     useSecureCookies: false,
-    defaultCookieAttributes: { secure: true, sameSite: "lax", path: "/" },
+    defaultCookieAttributes: { secure: !useDesktopHttpCookies, sameSite: "lax", path: "/" },
     cookies: {
       session_token: { name: SESSION_TOKEN_COOKIE },
-      session_data: { name: "__Host-grok-auth.session_data" },
-      account_data: { name: "__Host-grok-auth.account_data" },
-      dont_remember: { name: "__Host-grok-auth.dont_remember" },
+      session_data: { name: `${cookieNamespace}.session_data` },
+      account_data: { name: `${cookieNamespace}.account_data` },
+      dont_remember: { name: `${cookieNamespace}.dont_remember` },
     },
   },
 

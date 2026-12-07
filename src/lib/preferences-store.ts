@@ -33,9 +33,9 @@ export interface PreferencesState {
 
 const DEFAULT_PREFS: LayoutAndUiPreferences = {
   theme: "dark",
-  accent: "blue",
+  accent: "lime",
   editorFontSize: 13,
-  editorFontFamily: "IBM Plex Mono",
+  editorFontFamily: "JetBrains Mono",
   editorWordWrap: true,
   density: "comfortable",
   reducedMotion: false,

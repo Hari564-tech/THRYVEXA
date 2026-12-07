@@ -4,7 +4,7 @@ import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { Toaster } from "sonner";
 import appCss from "../styles.css?url";
 
-const APP_NAME = "NEXUS IDE · TYC AI";
+const APP_NAME = "THRYVEXA — Autonomous AI Development Platform";
 
 export const Route = createRootRoute({
   head: () => ({
@@ -12,10 +12,11 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: APP_NAME },
-      { name: "theme-color", content: "#070a11" },
+      { name: "theme-color", content: "#080A08" },
       {
         name: "description",
-        content: "TYC AI by Traya Yukti Core — specialist bots that research, build, write, and plan. Your Intelligence. Amplified.",
+        content:
+          "THRYVEXA — Autonomous AI Development Platform. Build Beyond Limits. Powered by Traya Yukti Core.",
       },
     ],
     links: [
@@ -27,7 +28,7 @@ export const Route = createRootRoute({
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
         rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap",
+        href: "https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap",
       },
     ],
   }),

@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>THRYVEXA · Recovery</title>
+    <style>
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        background: #080a08;
+        color: #f4f6f2;
+        font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      .wrap {
+        min-height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 560px;
+        background: #0d100d;
+        border: 1px solid #293029;
+        border-radius: 14px;
+        padding: 28px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(239, 68, 68, 0.14);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #fca5a5;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      h1 {
+        margin: 14px 0 8px;
+        font-size: 21px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 16px;
+        font-size: 13px;
+        line-height: 1.55;
+        color: #94a3b8;
+      }
+      .error-box {
+        background: #080c15;
+        border: 1px solid #1e293b;
+        border-radius: 10px;
+        padding: 12px 14px;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 12px;
+        color: #f8fafc;
+        max-height: 160px;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-word;
+        margin-bottom: 18px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid #334155;
+        background: #162033;
+        color: #f8fafc;
+        border-radius: 10px;
+        padding: 10px 16px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #1e2b44;
+      }
+      button.primary {
+        background: #b7ff00;
+        border-color: #8fca00;
+        color: #080a08;
+      }
+      button.primary:hover {
+        background: #c8ff42;
+      }
+      .note {
+        margin-top: 16px;
+        font-size: 12px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="card">
+        <span class="badge">THRYVEXA Engine Recovery</span>
+        <h1>THRYVEXA Local Backend Did Not Start</h1>
+        <p>
+          The embedded THRYVEXA backend or local PGLite database could not be reached. Your project files and local database remain preserved safely inside Application Data.
+        </p>
+        <div id="detail" class="error-box">Waiting for diagnostic details...</div>
+        <div class="actions">
+          <button id="btn-retry" class="primary">Retry &amp; Restart Backend</button>
+          <button id="btn-logs">Open Logs Folder</button>
+          <button id="btn-cache">Clear Safe Cache</button>
+        </div>
+        <div id="feedback" class="note">Use "Open Logs Folder" to inspect main.log if the issue persists.</div>
+      </div>
+    </div>
+    <script>
+      const api = window.nexusDesktopRecovery;
+      const detail = document.getElementById("detail");
+      const feedback = document.getElementById("feedback");
+
+      if (api) {
+        api.getErrorDetail().then((msg) => {
+          detail.textContent = msg || "Local backend startup timed out.";
+        });
+        api.onErrorDetail((msg) => {
+          detail.textContent = msg || "Local backend startup timed out.";
+        });
+        document.getElementById("btn-retry").addEventListener("click", async () => {
+          feedback.textContent = "Restarting embedded backend...";
+          await api.retryBackend();
+        });
+        document.getElementById("btn-logs").addEventListener("click", async () => {
+          await api.openLogsFolder();
+        });
+        document.getElementById("btn-cache").addEventListener("click", async () => {
+          const res = await api.resetSafeCache();
+          feedback.textContent = res && res.message ? res.message : "Safe cache cleared.";
+        });
+      }
+    </script>
+  </body>
+</html>

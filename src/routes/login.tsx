@@ -71,8 +71,15 @@ function LoginPage() {
           <div className="flex items-center gap-2.5">
             <LogoGlyph className="size-8 shrink-0" />
             <div>
-              <h1 className="text-base font-semibold tracking-tight text-ink">NEXUS IDE Account</h1>
-              <p className="text-xs text-mist">DB-backed sessions & per-user project isolation</p>
+              <h1
+                className="text-base font-bold tracking-[0.12em] text-ink uppercase"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                THRYVEXA
+              </h1>
+              <p className="text-xs text-mist">
+                Build Beyond Limits. · Powered by Traya Yukti Core
+              </p>
             </div>
           </div>
           <Link

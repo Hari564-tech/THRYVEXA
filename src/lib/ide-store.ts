@@ -239,7 +239,7 @@ const DEFAULT_LOGS: IdeLogLine[] = [
     id: "log_boot",
     channel: "output",
     level: "info",
-    text: "NEXUS IDE workspace shell initialized. File Explorer reads strictly within path-guarded workspace root.",
+    text: "THRYVEXA workspace engine initialized. File Explorer enforces path-guarded workspace containment.",
     timestamp: Date.now(),
   },
   {
@@ -480,6 +480,7 @@ export const useIdeStore = create<IdeState>()(
           }
           set({
             tree: data.nodes ?? [],
+            activeWorkspaceName: data.rootName || get().activeWorkspaceName,
             treeLoading: false,
             treeError: null,
           });

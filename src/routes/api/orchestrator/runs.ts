@@ -15,6 +15,7 @@ import {
 } from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 import { getUserSettings } from "@/modules/settings/user-settings.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream; charset=utf-8",
@@ -101,14 +102,15 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
           geminiKey: env("GEMINI_API_KEY"),
           ollamaBaseUrl: userSettings?.preferences?.ollamaBaseUrl || env("OLLAMA_BASE_URL"),
         };
-        let projectWorkspaceRoot = process.cwd();
+        const baseRoot = resolveActiveWorkspaceRoot();
+        let projectWorkspaceRoot = baseRoot;
         if (project.workspacePath && project.workspacePath !== ".") {
           try {
-            const safe = resolveSafeWorkspacePath(process.cwd(), project.workspacePath);
+            const safe = resolveSafeWorkspacePath(baseRoot, project.workspacePath);
             mkdirSync(safe.absolutePath, { recursive: true });
             projectWorkspaceRoot = safe.absolutePath;
           } catch {
-            projectWorkspaceRoot = process.cwd();
+            projectWorkspaceRoot = baseRoot;
           }
         }
 

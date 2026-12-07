@@ -131,17 +131,23 @@ async function createPgliteSql(): Promise<Sql> {
           /* read-only filesystem fallback to in-memory PGlite */
         }
       }
-      const distDir = join(process.cwd(), "node_modules", "@electric-sql", "pglite", "dist");
-      const dataFile = join(distDir, "pglite.data");
-      const wasmFile = join(distDir, "pglite.wasm");
-      const initdbFile = join(distDir, "initdb.wasm");
-      if (existsSync(dataFile) && existsSync(wasmFile) && existsSync(initdbFile)) {
-        extraOpts = {
-          ...extraOpts,
-          fsBundle: new Blob([readFileSync(dataFile)]),
-          pgliteWasmModule: await WebAssembly.compile(readFileSync(wasmFile)),
-          initdbWasmModule: await WebAssembly.compile(readFileSync(initdbFile)),
-        };
+      const distCandidates = [
+        process.env.NEXUS_PGLITE_ASSETS_DIR?.trim(),
+        join(process.cwd(), "node_modules", "@electric-sql", "pglite", "dist"),
+      ].filter((v): v is string => Boolean(v));
+      for (const distDir of distCandidates) {
+        const dataFile = join(distDir, "pglite.data");
+        const wasmFile = join(distDir, "pglite.wasm");
+        const initdbFile = join(distDir, "initdb.wasm");
+        if (existsSync(dataFile) && existsSync(wasmFile) && existsSync(initdbFile)) {
+          extraOpts = {
+            ...extraOpts,
+            fsBundle: new Blob([readFileSync(dataFile)]),
+            pgliteWasmModule: await WebAssembly.compile(readFileSync(wasmFile)),
+            initdbWasmModule: await WebAssembly.compile(readFileSync(initdbFile)),
+          };
+          break;
+        }
       }
     } catch {
       /* fallback to default PGlite loader */

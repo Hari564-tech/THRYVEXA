@@ -452,7 +452,7 @@ export function NexusChatComposer({
               void handleSubmit();
             }
           }}
-          placeholder="Ask NEXUS to /plan, /build, /debug, or @mention files & agents… (Shift+Enter for newline)"
+          placeholder="Ask THRYVEXA to /plan, /build, /debug, or @mention files & agents… (Shift+Enter for newline)"
           className="custom-scroll w-full resize-none bg-transparent px-3 py-2.5 text-xs leading-relaxed text-ink outline-none placeholder:text-dim"
         />
 
@@ -483,7 +483,7 @@ export function NexusChatComposer({
               type="button"
               disabled={!text.trim()}
               onClick={() => void handleSubmit()}
-              aria-label="Send NEXUS prompt"
+              aria-label="Send THRYVEXA prompt"
               className="inline-flex h-7 shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 text-[11px] font-medium text-accent-fg transition-transform active:scale-95 disabled:opacity-40"
             >
               <span>Send</span>

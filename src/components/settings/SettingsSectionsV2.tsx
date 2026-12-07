@@ -142,28 +142,29 @@ export function AppearanceSection() {
   const updatePreferences = usePreferencesStore((s) => s.updatePreferences);
 
   const themes: { id: ThemePreference; label: string; icon: typeof Moon }[] = [
-    { id: "dark", label: "Dark Studio", icon: Moon },
-    { id: "light", label: "Light Paper", icon: Sun },
+    { id: "dark", label: "THRYVEXA Dark", icon: Moon },
+    { id: "light", label: "THRYVEXA Light", icon: Sun },
     { id: "system", label: "System", icon: Monitor },
   ];
 
   const accents: { id: AccentColor; label: string; swatch: string }[] = [
-    { id: "blue", label: "Electric Blue", swatch: "#3b82f6" },
-    { id: "violet", label: "Royal Violet", swatch: "#8b5cf6" },
-    { id: "emerald", label: "Emerald", swatch: "#10b981" },
-    { id: "amber", label: "Amber Gold", swatch: "#f59e0b" },
+    { id: "lime", label: "THRYVEXA Lime", swatch: "#B7FF00" },
+    { id: "blue", label: "Cobalt Info", swatch: "#64B5FF" },
+    { id: "violet", label: "Violet", swatch: "#8b5cf6" },
+    { id: "emerald", label: "Success Mint", swatch: "#35D07F" },
+    { id: "amber", label: "Warning Gold", swatch: "#FFBF47" },
   ];
 
   const densities: { id: UiDensity; label: string }[] = [
-    { id: "comfortable", label: "Comfortable" },
-    { id: "compact", label: "Compact" },
+    { id: "comfortable", label: "THRYVEXA Standard" },
+    { id: "compact", label: "THRYVEXA Dark Compact" },
   ];
 
   return (
     <div className="space-y-5">
       <SectionIntro
         title="Appearance & Editor Typography"
-        body="Customize NEXUS IDE color theme, accent highlight, spacing density, motion preferences, and Monaco font settings."
+        body="Customize THRYVEXA theme, electric-lime accent contrast, compact spacing density, reduced motion, and JetBrains Mono / Monaco settings."
       />
 
       <Card className="space-y-3">
@@ -194,7 +195,7 @@ export function AppearanceSection() {
 
       <Card className="space-y-3">
         <div className="text-xs font-medium text-ink">Accent Palette</div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {accents.map((item) => {
             const active = prefs.accent === item.id;
             return (
@@ -720,7 +721,7 @@ export function ExecutionSecuritySection() {
     <div className="space-y-4">
       <SectionIntro
         title="Execution & Command Security Policy"
-        body="NEXUS IDE enforces three-tier execution sandboxing on all terminal and agent shell invocations."
+        body="THRYVEXA enforces three-tier execution sandboxing on all terminal and agent shell invocations."
       />
 
       <Card className="space-y-2.5">
@@ -886,7 +887,7 @@ export function PrivacyDataSection({ onClose }: { onClose: () => void }) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `nexus-ide-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `thryvexa-export-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       toast.success("Exported settings & run history");

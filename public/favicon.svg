@@ -1,5 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="TYC AI">
-  <rect width="32" height="32" rx="8" fill="#050505"/>
-  <path fill="#ececec" d="M5.6 7.4h13.2v3.6H13.6v13.6h-3.6V11H5.6z"/>
-  <path fill="#f97316" d="M15.4 23.8 25.2 8.2l2.6 1.6L18 25.4z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="THRYVEXA">
+  <rect width="64" height="64" rx="14" fill="#080A08" />
+  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#293029" stroke-width="1.5" />
+  <!-- Top horizontal geometric beam -->
+  <polygon points="10,16 37,16 42,23 15,23" fill="#F4F6F2" />
+  <!-- Left vertical chevron facet -->
+  <polygon points="22,30 29,24 29,39 22,45" fill="#DCE2D9" />
+  <!-- Lower primary diagonal leg -->
+  <polygon points="26,38 39,26 39,40 26,53" fill="#F4F6F2" />
+  <!-- Electric lime forward chevron accent -->
+  <polygon points="36,11 45,11 55,25 41,41 41,30 47,24" fill="#B7FF00" />
 </svg>

@@ -1,6 +1,9 @@
 import { useEffect } from "react";
+import { AlertCircle, Cpu, GitBranch, Terminal } from "lucide-react";
 import { Group, Panel, Separator } from "react-resizable-panels";
+import { findModel } from "@/lib/models";
 import { useIdeStore } from "@/lib/ide-store";
+import { useTYC } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { BottomPanel } from "./BottomPanel";
 import { ExplorerPane } from "./ExplorerPane";
@@ -26,6 +29,17 @@ export function IdeWorkspace() {
   const setRightTab = useIdeStore((s) => s.setRightTab);
   const treeLength = useIdeStore((s) => s.tree.length);
   const loadTree = useIdeStore((s) => s.loadTree);
+  const ideStatus = useIdeStore((s) => s.ideStatus);
+  const diagnostics = useIdeStore((s) => s.diagnostics);
+  const cursor = useIdeStore((s) => s.cursor);
+  const activeTabPath = useIdeStore((s) => s.activeTabPath);
+  const tabs = useIdeStore((s) => s.tabs);
+  const setBottomTab = useIdeStore((s) => s.setBottomTab);
+  const activeWorkspaceName = useIdeStore((s) => s.activeWorkspaceName);
+  const model = useTYC((s) => s.model);
+  const isThinking = useTYC((s) => s.isThinking);
+  const orchestrating = useIdeStore((s) => s.orchestrating);
+  const activeTab = tabs.find((t) => t.path === activeTabPath) ?? null;
 
   useEffect(() => {
     if (treeLength === 0) {
@@ -137,6 +151,59 @@ export function IdeWorkspace() {
           {(mobilePane === "intelligence" || mobilePane === "preview") && <RightIntelligencePanel />}
         </div>
       </div>
+      {/* THRYVEXA Application Status Bar */}
+      <footer className="flex h-6 shrink-0 items-center justify-between gap-3 border-t border-line bg-panel px-2.5 font-mono text-[10px] text-mist select-none">
+        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+          <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold tracking-wider text-ink uppercase">
+            <span
+              className={cn(
+                "size-1.5 rounded-full",
+                isThinking || orchestrating ? "bg-accent" : "bg-ok",
+              )}
+            />
+            THRYVEXA
+          </span>
+          <span className="hidden truncate text-dim sm:inline">{activeWorkspaceName}</span>
+          {ideStatus?.branch ? (
+            <span className="inline-flex shrink-0 items-center gap-1 text-mist">
+              <GitBranch className="size-3 text-accent" />
+              <span>{ideStatus.branch}</span>
+              {ideStatus.dirtyCount > 0 ? <span className="text-amber">+{ideStatus.dirtyCount}</span> : null}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => setBottomTab("problems")}
+            className="inline-flex shrink-0 items-center gap-1 text-mist hover:text-ink"
+            title="View Diagnostics & Problems"
+          >
+            <AlertCircle className={cn("size-3", diagnostics.length > 0 ? "text-amber" : "text-dim")} />
+            <span>{diagnostics.length}</span>
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          {activeTab ? (
+            <span className="hidden sm:inline">
+              Ln {cursor.line}, Col {cursor.column} · {activeTab.language.toUpperCase()}
+            </span>
+          ) : (
+            <span className="hidden text-dim md:inline">Build Beyond Limits. · Traya Yukti Core</span>
+          )}
+          <span className="inline-flex items-center gap-1 text-ink">
+            <Cpu className="size-3 text-accent" />
+            <span className="max-w-28 truncate">{findModel(model).name}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setBottomTab("terminal")}
+            className="hidden items-center gap-1 text-mist hover:text-ink sm:inline-flex"
+            title="Open Terminal"
+          >
+            <Terminal className="size-3" />
+          </button>
+        </div>
+      </footer>
     </div>
   );
 }

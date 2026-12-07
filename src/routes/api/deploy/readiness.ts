@@ -6,6 +6,7 @@ import { evaluateDeploymentReadiness, probeDeploymentHealth } from "@/modules/de
 import { ensureProjectUserProfile } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { recordRunnerAudit } from "@/modules/terminal/runner.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 export const Route = createFileRoute("/api/deploy/readiness")({
   server: {
@@ -20,7 +21,7 @@ export const Route = createFileRoute("/api/deploy/readiness")({
           return Response.json({ ok: false, error: "Authentication error." }, { status: 500 });
         }
 
-        const report = evaluateDeploymentReadiness(process.cwd());
+        const report = evaluateDeploymentReadiness(resolveActiveWorkspaceRoot());
         return Response.json(report);
       },
 
@@ -76,7 +77,7 @@ export const Route = createFileRoute("/api/deploy/readiness")({
             );
           }
 
-          const report = evaluateDeploymentReadiness(process.cwd());
+          const report = evaluateDeploymentReadiness(resolveActiveWorkspaceRoot());
           if (!report.ok || !report.buildArtifactsReady) {
             return Response.json(
               {

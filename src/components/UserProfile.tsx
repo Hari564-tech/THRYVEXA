@@ -26,7 +26,7 @@ export function UserProfile({ collapsed }: { collapsed?: boolean }) {
           "flex h-9 w-full items-center gap-2.5 rounded-lg border border-line bg-void px-2.5 text-xs font-medium text-ink hover:bg-raised",
           collapsed && "justify-center px-0",
         )}
-        title="Sign in to NEXUS IDE"
+        title="Sign in to THRYVEXA"
       >
         <LogIn className="size-4 shrink-0 text-accent" />
         {!collapsed && <span>Sign in / Account</span>}

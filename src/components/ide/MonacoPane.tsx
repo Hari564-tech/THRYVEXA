@@ -66,24 +66,45 @@ async function ensureLocalMonaco(): Promise<MonacoComponents> {
       },
     };
 
-    monaco.editor.defineTheme("nexus-navy", {
+    monaco.editor.defineTheme("thryvexa-dark", {
       base: "vs-dark",
       inherit: true,
       rules: [
-        { token: "comment", foreground: "64748b", fontStyle: "italic" },
-        { token: "keyword", foreground: "93c5fd" },
-        { token: "string", foreground: "86efac" },
-        { token: "type", foreground: "c4b5fd" },
+        { token: "comment", foreground: "6B7569", fontStyle: "italic" },
+        { token: "keyword", foreground: "7CB7FF" },
+        { token: "string", foreground: "7AE5A6" },
+        { token: "number", foreground: "FFCF6E" },
+        { token: "type", foreground: "D4BFFF" },
+        { token: "function", foreground: "F4F6F2" },
       ],
       colors: {
-        "editor.background": "#070a11",
-        "editor.foreground": "#eef2f8",
-        "editorLineNumber.foreground": "#475569",
-        "editorLineNumber.activeForeground": "#94a3b8",
-        "editor.lineHighlightBackground": "#0f1625",
-        "editor.selectionBackground": "#2563eb44",
-        "editorCursor.foreground": "#3b82f6",
-        "editorGutter.background": "#070a11",
+        "editor.background": "#101310",
+        "editor.foreground": "#F4F6F2",
+        "editorLineNumber.foreground": "#5B645A",
+        "editorLineNumber.activeForeground": "#A1AAA0",
+        "editor.lineHighlightBackground": "#151A15",
+        "editor.selectionBackground": "#53604766",
+        "editor.findMatchHighlightBackground": "#B7FF0033",
+        "editorCursor.foreground": "#B7FF00",
+        "editorGutter.background": "#101310",
+        "editorIndentGuide.background1": "#222A22",
+      },
+    });
+
+    monaco.editor.defineTheme("thryvexa-light", {
+      base: "vs",
+      inherit: true,
+      rules: [
+        { token: "comment", foreground: "656E64", fontStyle: "italic" },
+        { token: "keyword", foreground: "0F52BA" },
+        { token: "string", foreground: "157A3D" },
+      ],
+      colors: {
+        "editor.background": "#FBFCF9",
+        "editor.foreground": "#0D100D",
+        "editorLineNumber.foreground": "#858D84",
+        "editor.lineHighlightBackground": "#ECF0E8",
+        "editorCursor.foreground": "#5A8200",
       },
     });
 
@@ -97,8 +118,8 @@ async function ensureLocalMonaco(): Promise<MonacoComponents> {
 }
 
 const QUICK_OPEN_FILES = [
-  { path: "README.md", label: "README.md", desc: "Project overview & current milestone status" },
-  { path: "ARCHITECTURE.md", label: "ARCHITECTURE.md", desc: "Modular NEXUS IDE architecture" },
+  { path: "README.md", label: "README.md", desc: "THRYVEXA overview & setup guide" },
+  { path: "ARCHITECTURE.md", label: "ARCHITECTURE.md", desc: "Modular THRYVEXA architecture" },
   { path: "src/modules/agents/catalog.ts", label: "agents/catalog.ts", desc: "15 specialized autonomous agents" },
   { path: "src/modules/security/redact.ts", label: "security/redact.ts", desc: "BYOK secret scrubbing & safety bounds" },
 ];
@@ -122,7 +143,7 @@ export function MonacoPane() {
   const setRightTab = useIdeStore((s) => s.setRightTab);
   const prefs = usePreferencesStore((s) => s.preferences);
   const resolvedEditorTheme =
-    prefs.theme === "light" ? "vs" : "nexus-navy";
+    prefs.theme === "light" ? "thryvexa-light" : "thryvexa-dark";
 
   const [monacoUi, setMonacoUi] = useState<MonacoComponents | null>(null);
   const [monacoError, setMonacoError] = useState<string | null>(null);
@@ -345,14 +366,19 @@ export function MonacoPane() {
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {!activeTab ? (
           <div className="custom-scroll flex h-full flex-col justify-center overflow-y-auto px-6 py-8">
-            <div className="mx-auto w-full max-w-xl">
-              <div className="font-mono text-[11px] tracking-widest text-accent uppercase">NEXUS IDE Workspace</div>
-              <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink">
-                Inspect, edit, diff, and verify in one environment
+            <div className="tvx-panel-enter mx-auto w-full max-w-xl">
+              <div className="font-mono text-[11px] font-semibold tracking-widest text-accent uppercase">
+                THRYVEXA WORKSPACE · TRAYA YUKTI CORE
+              </div>
+              <h2
+                className="mt-2 text-2xl font-bold tracking-tight text-ink"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Build Beyond Limits.
               </h2>
               <p className="mt-2 text-sm text-mist">
-                Select any file from the workspace explorer or jump straight into core architecture files below.
-                Ctrl/Cmd+K opens commands; Ctrl/Cmd+S commits atomic edits with SHA-256 verification and instant rollback.
+                Inspect, edit, diff, and verify across autonomous AI agents and local repositories. Press
+                Ctrl/Cmd+K for commands or Ctrl/Cmd+S to commit atomic edits with SHA-256 verification and instant rollback.
               </p>
               <div className="mt-5 grid gap-2 sm:grid-cols-2">
                 {QUICK_OPEN_FILES.map((item) => (
@@ -360,7 +386,7 @@ export function MonacoPane() {
                     key={item.path}
                     type="button"
                     onClick={() => void openFile(item.path)}
-                    className="rounded-lg border border-line bg-panel px-3 py-2.5 text-left transition-colors hover:border-accent/40 hover:bg-raised"
+                    className="tvx-interactive rounded-lg border border-line bg-panel px-3 py-2.5 text-left hover:border-accent/50 hover:bg-raised"
                   >
                     <div className="font-mono text-xs font-medium text-ink">{item.label}</div>
                     <div className="mt-0.5 text-xs text-mist">{item.desc}</div>
@@ -434,7 +460,7 @@ export function MonacoPane() {
               });
             }}
             options={{
-              minimap: { enabled: false },
+              minimap: { enabled: true, maxColumn: 80, renderCharacters: false },
               fontFamily: `${prefs.editorFontFamily}, ui-monospace, monospace`,
               fontSize: prefs.editorFontSize,
               lineHeight: Math.round(prefs.editorFontSize * 1.55),

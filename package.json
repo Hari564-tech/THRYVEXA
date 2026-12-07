@@ -1,5 +1,14 @@
 {
-  "name": "app-builder-workspace",
+  "name": "thryvexa-desktop",
+  "productName": "THRYVEXA",
+  "version": "1.0.0",
+  "description": "THRYVEXA — Autonomous AI Development Platform. Build Beyond Limits. Powered by Traya Yukti Core.",
+  "author": {
+    "name": "Traya Yukti Core",
+    "email": "support@trayayukticore.com"
+  },
+  "license": "PROPRIETARY",
+  "main": "dist-electron-main/main.js",
   "private": true,
   "sideEffects": false,
   "type": "module",
@@ -16,10 +25,15 @@
     "preview:stop": "node scripts/preview.mjs stop",
     "typecheck": "tsc --noEmit",
     "check:auth": "node scripts/check-auth-invariant.mjs",
-    "test": "node --experimental-strip-types --test --test-concurrency=1 src/lib/app-data/app-data.test.ts src/lib/app-data/readiness-schedule.test.ts src/lib/auth/gate-identity.test.ts src/lib/auth/sign-in-gate.test.ts src/lib/preview-path-prefix.test.ts src/lib/workspace-schema.test.ts src/lib/ide-store.test.ts src/modules/security/security.test.ts src/modules/orchestrator/architecture.test.ts src/modules/orchestrator/orchestrator-runtime.test.ts src/modules/db/migration.test.ts src/modules/file-system/workspace-reader.test.ts src/modules/file-system/workspace-writer.test.ts src/modules/projects/projects.test.ts src/modules/model-gateway/gateway.test.ts src/modules/model-gateway/ollama.test.ts src/modules/project-context/context.test.ts src/modules/terminal/runner.test.ts src/modules/browser-tools/qa.test.ts src/modules/orchestrator/repair-loop.test.ts src/modules/agents/custom-agents.test.ts src/modules/deploy/readiness.test.ts src/modules/settings/settings-and-system.test.ts",
+    "test": "node scripts/run-tests.mjs",
     "test:scripts": "node --test scripts/*.test.mjs",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "desktop:dev": "node scripts/desktop-dev.mjs",
+    "desktop:build": "node scripts/desktop-build.mjs",
+    "desktop:start": "node scripts/desktop-build.mjs --launch",
+    "desktop:package": "node scripts/desktop-build.mjs && node scripts/desktop-package.mjs --dir",
+    "desktop:dist": "node scripts/desktop-build.mjs && node scripts/desktop-package.mjs --publish never"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.4",
@@ -87,6 +101,9 @@
     "@types/pg": "^8.11.10",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "eslint": "^9.20.0",
     "eslint-config-prettier": "^10.1.1",
     "eslint-plugin-prettier": "^5.2.6",

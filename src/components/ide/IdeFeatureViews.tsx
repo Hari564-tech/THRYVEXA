@@ -168,7 +168,7 @@ export function MarketplaceView() {
   return (
     <ViewFrame
       title="Agent Templates & Marketplace"
-      subtitle="Built-in, audited NEXUS agent blueprints and DB-backed Custom Agent Builder ready locally."
+      subtitle="Built-in, audited THRYVEXA agent blueprints and DB-backed Custom Agent Builder ready locally."
     >
       <div className="rounded-xl border border-line bg-panel p-4 text-xs text-mist">
         Create and version DB-backed Custom Agents under <strong className="text-ink">Agents</strong>, with strict per-user isolation and tool permissions.

@@ -3,6 +3,7 @@ import { getSql } from "@/lib/db";
 import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
 import { resolveRequestUser } from "@/modules/security/auth-session.server";
 import { getSystemInfrastructureStatus } from "@/modules/system/status.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 export const Route = createFileRoute("/api/system/status")({
   server: {
@@ -11,7 +12,7 @@ export const Route = createFileRoute("/api/system/status")({
         const user = await resolveRequestUser(request);
         const sql = await getSql();
         const status = await getSystemInfrastructureStatus({
-          workspaceRoot: process.cwd(),
+          workspaceRoot: resolveActiveWorkspaceRoot(),
           hasSessionByok: Boolean(extractOpenRouterByokKey(request)),
           sqlOverride: sql,
         });

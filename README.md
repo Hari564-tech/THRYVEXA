@@ -1,6 +1,9 @@
-# NEXUS IDE (built on TYC AI)
+# THRYVEXA — Autonomous AI Development Platform
 
-Open-source, local-first + cloud-ready autonomous multi-agent AI development environment evolving directly from the **TYC AI (`Traya Yukti Core`)** repository.
+> **Build Beyond Limits.**  
+> **Powered by Traya Yukti Core**
+
+Open-source, local-first + desktop-native autonomous multi-agent AI engineering workstation evolving directly from the **TYC AI (`Traya Yukti Core`)** platform.
 
 > Current Status: **Public Beta Candidate (`M0`–`M13` Complete)**.  
 > See [PROGRESS.md](PROGRESS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/AUDIT.md](docs/AUDIT.md) for milestone verification logs.
@@ -49,9 +52,59 @@ Open-source, local-first + cloud-ready autonomous multi-agent AI development env
 ## Documentation Index
 
 - [docs/AUDIT.md](docs/AUDIT.md) — Full 13-point evidence-based repository audit and gap analysis
+- [docs/DESKTOP_ARCHITECTURE.md](docs/DESKTOP_ARCHITECTURE.md) — Electron Desktop architecture, embedded backend lifecycle, and `userData` persistence
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Zero-budget Cloudflare Pages Free + Supabase RLS deployment & rollback guide
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Modular system architecture and verification stages
 - [SECURITY.md](SECURITY.md) — BYOK policy, path containment, SSRF guards, command policy, and RLS design
 - [DATABASE.md](DATABASE.md) — Dual PGLite/PostgreSQL schema and Supabase RLS strategy
 - [PROGRESS.md](PROGRESS.md) — Milestone-by-milestone completion and test evidence tracker
 - [CHANGELOG.md](CHANGELOG.md) — Engineering changelog
+
+---
+
+## Desktop Application (Standalone Installable Builds)
+
+**THRYVEXA** ships as a standalone desktop application powered by Electron + an automatically managed embedded Nitro Node backend (`ELECTRON_RUN_AS_NODE=1`) + local PGLite persistence inside the OS application data directory (`%APPDATA%\THRYVEXA` on Windows). End users do **not** need Node.js, npm, browsers, or terminals to run the installed desktop app.
+
+### Installing THRYVEXA (End Users)
+
+#### Windows (`.exe`)
+1. Download **`THRYVEXA-Setup-<version>-x64.exe`** (installer) or **`THRYVEXA-Portable-<version>-x64.exe`** (no installation required) from GitHub Releases.
+2. Double-click the executable.
+   - **Unsigned build notice:** Local/community builds are unsigned by default unless release signing secrets are supplied in CI. If Windows SmartScreen displays *"Windows protected your PC"*, click **More info** -> **Run anyway**.
+3. Complete the installer wizard (creates Start Menu and Desktop shortcuts and allows custom installation directory selection).
+4. Launch **THRYVEXA** directly from the Desktop or Start Menu icon. An animated THRYVEXA splash reveal runs while the embedded backend and local database initialize on a private loopback port (`127.0.0.1`).
+
+#### macOS (`.dmg`) & Linux (`.AppImage` / `.deb`)
+- Configuration targets are defined cleanly in [electron-builder.yml](electron-builder.yml) and the CI matrix template [docs/ci/release-desktop.yml](docs/ci/release-desktop.yml) (copy to `.github/workflows/release-desktop.yml` in a repo authorized with GitHub `workflow` scope) for native GitHub Actions runners (`macos-latest`, `ubuntu-latest`).
+- On Linux: `chmod +x THRYVEXA-<version>-x64.AppImage && ./THRYVEXA-<version>-x64.AppImage` or `sudo apt install ./THRYVEXA-<version>-x64.deb`.
+
+### First Launch, Workspaces & API Keys
+1. On first launch after installation, the **Welcome to THRYVEXA** animated onboarding modal guides you through local runtime checks, workspace folder selection (`Open Folder...`), and model setup.
+2. **Offline local models (Ollama):** Install Ollama locally, then verify connection under **Settings -> Models & Ollama**.
+3. **Cloud models / OpenRouter BYOK / Groq / Gemini:** Configure OpenRouter BYOK under **Settings -> API Keys (BYOK)** or set environment keys in your user data `.env` file.
+4. **Opening a local project:** Click **Open Folder** in Explorer, **File -> Open Folder...** (`Ctrl+O` / `Cmd+O`), or pick from **File -> Open Recent**.
+
+### Updating, Uninstalling & Troubleshooting
+- **Checking for updates:** Open **Settings -> Desktop & Updates** (or **Help -> Check for Updates...**). Updates check GitHub Releases and prompt before downloading/restarting.
+- **Uninstalling (Windows):** Use **Settings -> Apps -> Installed apps -> THRYVEXA -> Uninstall**. By default (`deleteAppDataOnUninstall: false`), your local database, workspaces, and logs under `%APPDATA%\THRYVEXA` are preserved safely.
+- **Troubleshooting & Logs:**
+  - If the backend fails to boot, the **THRYVEXA Engine Recovery** window displays backend diagnostic output alongside **Retry & Restart Backend**, **Open Logs Folder**, and **Clear Safe Cache** (which preserves your database and projects).
+  - Desktop & backend logs rotate under `<userData>/logs/main.log`.
+
+### Building Desktop Installers from Source (Maintainers)
+
+```powershell
+# 1. Install dependencies & download Electron runtime binary
+npm install
+node node_modules/electron/install.js
+
+# 2. Launch live Vite + Electron dev desktop
+npm run desktop:dev
+
+# 3. Build standalone Nitro backend + Electron main process
+npm run desktop:build
+
+# 4. Package installers into dist-electron/
+npm run desktop:dist
+```

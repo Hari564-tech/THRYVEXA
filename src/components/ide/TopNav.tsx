@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import {
   Activity,
+  FolderOpen,
   GitBranch,
   LogIn,
   LogOut,
@@ -13,6 +14,7 @@ import {
   User,
 } from "lucide-react";
 import { toast } from "sonner";
+import { switchDesktopWorkspaceFolder, useNexusDesktop } from "@/lib/desktop-bridge";
 import { authEnabled, signOut } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useIdeStore } from "@/lib/ide-store";
@@ -33,6 +35,7 @@ export function TopNav() {
 
   const ideStatus = useIdeStore((s) => s.ideStatus);
   const workspaceScope = useIdeStore((s) => s.workspaceScope);
+  const desktop = useNexusDesktop();
   const setWorkspaceScope = useIdeStore((s) => s.setWorkspaceScope);
   const activeWorkspaceName = useIdeStore((s) => s.activeWorkspaceName);
   const setActiveWorkspaceName = useIdeStore((s) => s.setActiveWorkspaceName);
@@ -50,9 +53,9 @@ export function TopNav() {
 
   const shareWorkspace = async () => {
     try {
-      const summary = `NEXUS IDE · ${activeWorkspaceName} (branch: ${ideStatus?.branch ?? "local"})`;
+      const summary = `THRYVEXA · ${activeWorkspaceName} (branch: ${ideStatus?.branch ?? "local"}) · Powered by Traya Yukti Core`;
       if (navigator.share) {
-        await navigator.share({ title: "NEXUS IDE", text: summary, url: window.location.href });
+        await navigator.share({ title: "THRYVEXA", text: summary, url: window.location.href });
       } else {
         await navigator.clipboard.writeText(window.location.href);
         toast.success("Workspace URL copied");
@@ -68,13 +71,18 @@ export function TopNav() {
         <button
           type="button"
           onClick={() => setView("ide")}
-          className="flex shrink-0 items-center gap-1.5 rounded-md px-1.5 py-1 hover:bg-raised"
-          title="Open NEXUS IDE Workspace"
+          className="tvx-interactive flex shrink-0 items-center gap-2 rounded-md px-1.5 py-1 hover:bg-raised"
+          title="THRYVEXA — Autonomous AI Development Platform · Build Beyond Limits. · Powered by Traya Yukti Core"
         >
           <LogoGlyph className="size-5 shrink-0" />
-          <span className="whitespace-nowrap text-xs font-semibold tracking-tight text-ink">NEXUS IDE</span>
-          <span className="hidden rounded border border-violet/40 bg-violet/10 px-1 py-0.5 font-mono text-[10px] font-medium text-ink xl:inline">
-            BETA
+          <span
+            className="whitespace-nowrap text-xs font-bold tracking-[0.12em] text-ink uppercase"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            THRYVEXA
+          </span>
+          <span className="hidden rounded border border-line bg-void px-1.5 py-0.5 text-[9px] font-medium tracking-wider text-mist uppercase 2xl:inline">
+            Traya Yukti Core
           </span>
         </button>
 
@@ -84,16 +92,41 @@ export function TopNav() {
           aria-label="Select active project"
           value={activeWorkspaceName}
           onChange={(e) => setActiveWorkspaceName(e.target.value)}
-          className="h-7 w-36 shrink-0 truncate rounded-md border border-line bg-void px-2 text-xs text-ink outline-none focus:border-accent xl:w-44"
+          className="h-7 w-28 shrink-0 truncate rounded-md border border-line bg-void px-2 text-xs text-ink outline-none focus:border-accent xl:w-36"
           title="Switch active repository or saved project"
         >
-          <option value="TYC OPUS OPENSOURCE">TYC OPUS OPENSOURCE</option>
-          {libraryProjects.map((p) => (
-            <option key={p.id} value={p.name}>
-              {p.name}
-            </option>
-          ))}
+          <option value={activeWorkspaceName}>{activeWorkspaceName}</option>
+          {libraryProjects
+            .filter((p) => p.name !== activeWorkspaceName)
+            .map((p) => (
+              <option key={p.id} value={p.name}>
+                {p.name}
+              </option>
+            ))}
         </select>
+
+        {desktop ? (
+          <button
+            type="button"
+            onClick={() => {
+              void desktop.openFolderDialog().then(async (chosen) => {
+                if (chosen) {
+                  const res = await switchDesktopWorkspaceFolder(chosen);
+                  if (res.ok) {
+                    useIdeStore.setState({ tabs: [], activeTabPath: null });
+                    await useIdeStore.getState().loadTree();
+                    toast.success(`Opened workspace: ${res.path}`);
+                  }
+                }
+              });
+            }}
+            className="hidden h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line bg-void px-2 text-[11px] text-ink hover:bg-raised xl:inline-flex"
+            title="Open local project folder on disk"
+          >
+            <FolderOpen className="size-3.5 shrink-0 text-accent" />
+            <span>Open Folder</span>
+          </button>
+        ) : null}
 
         <select
           aria-label="Select workspace environment"

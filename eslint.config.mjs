@@ -10,6 +10,9 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "dist-electron/**",
+      "dist-electron-main/**",
+      ".desktop-output/**",
       ".output/**",
       ".vercel/**",
       ".nitro/**",

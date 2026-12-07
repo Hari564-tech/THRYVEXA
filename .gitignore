@@ -19,3 +19,10 @@ screenshots/*.json
 artifacts/
 attachments/
 .nexus-data/
+
+# Desktop build and packaging outputs
+.desktop-output/
+dist-electron/
+dist-electron-main/
+screenshots/
+.tmp-builder/
