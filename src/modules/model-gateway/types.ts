@@ -3,6 +3,7 @@ import { z } from "zod";
 export const OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
 
 export const ModelProviderIdSchema = z.enum([
+  "ollama",
   "openrouter",
   "groq",
   "gemini",
@@ -52,7 +53,7 @@ export const ModelDescriptorSchema = z.object({
   capabilities: ModelCapabilitiesSchema,
   pricing: ModelPricingSchema,
   available: z.boolean().default(true),
-  source: z.enum(["openrouter_live", "curated_default", "on_box"]).default("curated_default"),
+  source: z.enum(["ollama_live", "openrouter_live", "curated_default", "on_box"]).default("curated_default"),
 });
 
 export type ModelDescriptor = z.infer<typeof ModelDescriptorSchema>;

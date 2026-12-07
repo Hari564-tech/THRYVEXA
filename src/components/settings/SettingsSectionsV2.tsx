@@ -354,7 +354,7 @@ export function ModelConfigSection() {
     "backend",
     "debugger",
     "testing",
-    "vision",
+    "browser",
     "assistant",
   ] as const;
 

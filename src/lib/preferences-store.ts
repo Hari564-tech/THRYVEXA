@@ -51,6 +51,15 @@ const DEFAULT_PREFS: LayoutAndUiPreferences = {
   temperature: 0.3,
   outputTokenLimit: 2400,
   maxRetries: 2,
+  ollamaBaseUrl: "http://127.0.0.1:11434",
+  ollamaDefaultModel: "",
+  ollamaFallbackModel: "",
+  ollamaEmbeddingModel: "nomic-embed-text",
+  ollamaNumCtx: 8192,
+  ollamaTemperature: 0.2,
+  ollamaNumPredict: 2048,
+  ollamaKeepAlive: "5m",
+  ollamaTimeoutMs: 60000,
 };
 
 function applyPreferencesToDom(prefs: LayoutAndUiPreferences) {

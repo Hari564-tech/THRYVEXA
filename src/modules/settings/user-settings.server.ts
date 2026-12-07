@@ -14,15 +14,22 @@ export type IdeChatMode = z.infer<typeof ChatModeSchema>;
 
 export const RoleModelsSchema = z
   .object({
-    supervisor: z.string().max(120).optional(),
-    planner: z.string().max(120).optional(),
-    architect: z.string().max(120).optional(),
-    frontend: z.string().max(120).optional(),
-    backend: z.string().max(120).optional(),
-    debugger: z.string().max(120).optional(),
-    testing: z.string().max(120).optional(),
-    vision: z.string().max(120).optional(),
-    assistant: z.string().max(120).optional(),
+    supervisor: z.string().max(140).optional(),
+    planner: z.string().max(140).optional(),
+    architect: z.string().max(140).optional(),
+    researcher: z.string().max(140).optional(),
+    "ui-ux": z.string().max(140).optional(),
+    frontend: z.string().max(140).optional(),
+    backend: z.string().max(140).optional(),
+    database: z.string().max(140).optional(),
+    debugger: z.string().max(140).optional(),
+    testing: z.string().max(140).optional(),
+    browser: z.string().max(140).optional(),
+    security: z.string().max(140).optional(),
+    "code-review": z.string().max(140).optional(),
+    devops: z.string().max(140).optional(),
+    documentation: z.string().max(140).optional(),
+    assistant: z.string().max(140).optional(),
   })
   .default({});
 
@@ -46,6 +53,20 @@ export const LayoutAndUiPreferencesSchema = z.object({
   temperature: z.number().min(0).max(1.5).default(0.3),
   outputTokenLimit: z.number().int().min(256).max(16384).default(2400),
   maxRetries: z.number().int().min(0).max(4).default(2),
+  ollamaBaseUrl: z
+    .string()
+    .trim()
+    .url("Invalid Ollama Base URL.")
+    .refine((u) => u.startsWith("http://") || u.startsWith("https://"), "Ollama Base URL must use http:// or https://")
+    .default("http://127.0.0.1:11434"),
+  ollamaDefaultModel: z.string().max(140).default(""),
+  ollamaFallbackModel: z.string().max(140).default(""),
+  ollamaEmbeddingModel: z.string().max(140).default("nomic-embed-text"),
+  ollamaNumCtx: z.number().int().min(1024).max(262144).default(8192),
+  ollamaTemperature: z.number().min(0).max(2).default(0.2),
+  ollamaNumPredict: z.number().int().min(128).max(32768).default(2048),
+  ollamaKeepAlive: z.string().max(24).default("5m"),
+  ollamaTimeoutMs: z.number().int().min(5000).max(300000).default(60000),
 });
 
 export type LayoutAndUiPreferences = z.infer<typeof LayoutAndUiPreferencesSchema>;

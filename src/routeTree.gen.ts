@@ -18,6 +18,7 @@ import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
 import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
+import { Route as ApiOllamaRouteImport } from './routes/api/ollama'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiRunnerRouteImport } from './routes/api/runner'
 import { Route as ApiSettingsRouteImport } from './routes/api/settings'
@@ -79,6 +80,11 @@ const ApiIdeStatusRoute = ApiIdeStatusRouteImport.update({
 const ApiIntegrationsRoute = ApiIntegrationsRouteImport.update({
   id: '/api/integrations',
   path: '/api/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiOllamaRoute = ApiOllamaRouteImport.update({
+  id: '/api/ollama',
+  path: '/api/ollama',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiProjectsRoute = ApiProjectsRouteImport.update({
@@ -177,6 +183,7 @@ export interface FileRoutesByFullPath {
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
@@ -205,6 +212,7 @@ export interface FileRoutesByTo {
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
@@ -234,6 +242,7 @@ export interface FileRoutesById {
   '/api/ide-files': typeof ApiIdeFilesRoute
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
+  '/api/ollama': typeof ApiOllamaRoute
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
@@ -264,6 +273,7 @@ export interface FileRouteTypes {
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/ollama'
     | '/api/projects'
     | '/api/runner'
     | '/api/settings'
@@ -292,6 +302,7 @@ export interface FileRouteTypes {
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/ollama'
     | '/api/projects'
     | '/api/runner'
     | '/api/settings'
@@ -320,6 +331,7 @@ export interface FileRouteTypes {
     | '/api/ide-files'
     | '/api/ide-status'
     | '/api/integrations'
+    | '/api/ollama'
     | '/api/projects'
     | '/api/runner'
     | '/api/settings'
@@ -349,6 +361,7 @@ export interface RootRouteChildren {
   ApiIdeFilesRoute: typeof ApiIdeFilesRoute
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
+  ApiOllamaRoute: typeof ApiOllamaRoute
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiRunnerRoute: typeof ApiRunnerRoute
   ApiSettingsRoute: typeof ApiSettingsRoute
@@ -427,6 +440,13 @@ declare module '@tanstack/react-router' {
       path: '/api/integrations'
       fullPath: '/api/integrations'
       preLoaderRoute: typeof ApiIntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ollama': {
+      id: '/api/ollama'
+      path: '/api/ollama'
+      fullPath: '/api/ollama'
+      preLoaderRoute: typeof ApiOllamaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/projects': {
@@ -598,6 +618,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIdeFilesRoute: ApiIdeFilesRoute,
   ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
+  ApiOllamaRoute: ApiOllamaRoute,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiRunnerRoute: ApiRunnerRoute,
   ApiSettingsRoute: ApiSettingsRoute,

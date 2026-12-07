@@ -48,6 +48,7 @@ import {
   ProvidersSection,
   WorkspaceSettingsSection,
 } from "@/components/settings/SettingsSectionsV2";
+import { OllamaSettingsPanel } from "@/components/settings/OllamaSettingsPanel";
 import {
   APP_CATALOG,
   DATADOG_SITES,
@@ -66,6 +67,7 @@ const SECTIONS = [
   { id: "general", label: "General", icon: SlidersHorizontal },
   { id: "appearance", label: "Appearance", icon: Palette },
   { id: "providers", label: "Model Providers", icon: Cpu },
+  { id: "ollama", label: "Models & Ollama", icon: Server },
   { id: "model-config", label: "Model Config", icon: Sliders },
   { id: "api-keys", label: "API Keys (BYOK)", icon: KeyRound },
   { id: "agents", label: "Agent Settings", icon: Bot },
@@ -165,6 +167,7 @@ export function SettingsDialog() {
             {section === "general" && <GeneralSection onClose={() => setOpen(false)} />}
             {section === "appearance" && <AppearanceSection />}
             {section === "providers" && <ProvidersSection />}
+            {section === "ollama" && <OllamaSettingsPanel />}
             {section === "model-config" && <ModelConfigSection />}
             {section === "api-keys" && <ByokKeysSection />}
             {section === "agents" && <AgentSettingsSection />}

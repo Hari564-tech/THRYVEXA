@@ -1,4 +1,5 @@
 import { redactSecrets } from "../security/redact.ts";
+import { OllamaProvider } from "./ollama.server.ts";
 import { buildOpenRouterHeaders } from "./openrouter.server.ts";
 import { DEFAULT_MODEL_CATALOG, estimateCostUsd, selectModelRoute } from "./registry.ts";
 import {
@@ -13,6 +14,7 @@ export interface GatewayKeys {
   openrouterKey?: string;
   groqKey?: string;
   geminiKey?: string;
+  ollamaBaseUrl?: string;
 }
 
 export interface ResolvedProviderEndpoint {
@@ -57,6 +59,7 @@ export function configuredProvidersFromKeys(keys: GatewayKeys): Set<ModelProvide
   if (keys.openrouterKey?.trim()) set.add("openrouter");
   if (keys.groqKey?.trim()) set.add("groq");
   if (keys.geminiKey?.trim()) set.add("gemini");
+  if (keys.ollamaBaseUrl?.trim()) set.add("ollama");
   return set;
 }
 
@@ -192,11 +195,63 @@ export async function executeGatewayCompletion(options: {
   temperature?: number;
   timeoutMs?: number;
   maxRetriesPerEndpoint?: number;
+  ollamaOptions?: { num_ctx?: number; num_predict?: number; keep_alive?: string };
   fetchImpl?: typeof fetch;
 }): Promise<GatewayCompletionResult> {
   const fetchFn = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 25_000;
   const maxRetries = options.maxRetriesPerEndpoint ?? 1;
+
+  // Route explicit `ollama:<model>` or `ollama/<model>` directly via OllamaProvider
+  if (
+    options.preferredModelId &&
+    (options.preferredModelId.startsWith("ollama:") || options.preferredModelId.startsWith("ollama/"))
+  ) {
+    const modelTag = options.preferredModelId.replace(/^ollama[:/]/, "").trim();
+    const ollama = new OllamaProvider({
+      baseUrl: options.keys.ollamaBaseUrl,
+      fetchImpl: fetchFn,
+      timeoutMs,
+    });
+    const res = await ollama.chat(options.messages, {
+      model: modelTag,
+      stream: true,
+      options: {
+        num_ctx: options.ollamaOptions?.num_ctx,
+        num_predict: options.ollamaOptions?.num_predict ?? options.maxTokens,
+        temperature: options.temperature,
+        keep_alive: options.ollamaOptions?.keep_alive,
+        timeoutMs,
+      },
+    });
+    if (res.ok) {
+      return {
+        ok: true,
+        text: res.text,
+        reasoning: res.thinking,
+        provider: "ollama",
+        model: modelTag,
+        promptTokens: res.promptTokens,
+        completionTokens: res.completionTokens,
+        estimatedCostUsd: 0,
+        attempts: 1,
+      };
+    }
+    // If Ollama call failed and cloud fallback keys are unavailable, return clean Ollama error
+    if (!options.keys.groqKey?.trim() && !options.keys.geminiKey?.trim() && !options.keys.openrouterKey?.trim()) {
+      return {
+        ok: false,
+        text: "",
+        provider: "ollama",
+        model: modelTag,
+        promptTokens: 0,
+        completionTokens: 0,
+        estimatedCostUsd: 0,
+        attempts: 1,
+        error: res.error,
+      };
+    }
+  }
 
   const chain = resolveGatewayChain({
     mode: options.mode ?? "smart",

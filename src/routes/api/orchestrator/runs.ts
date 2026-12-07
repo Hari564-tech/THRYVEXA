@@ -93,14 +93,14 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
 
         const parsedMode = RoutingModeSchema.safeParse(body?.routingMode ?? "smart");
         const routingMode = parsedMode.success ? parsedMode.data : "smart";
+        const userSettings = await getUserSettings(user).catch(() => null);
+        const roleModels = userSettings?.preferences?.roleModels;
         const keys = {
           openrouterKey: extractOpenRouterByokKey(request) ?? env("OPENROUTER_API_KEY"),
           groqKey: env("GROQ_API_KEY"),
           geminiKey: env("GEMINI_API_KEY"),
+          ollamaBaseUrl: userSettings?.preferences?.ollamaBaseUrl || env("OLLAMA_BASE_URL"),
         };
-
-        const userSettings = await getUserSettings(user).catch(() => null);
-        const roleModels = userSettings?.preferences?.roleModels;
         let projectWorkspaceRoot = process.cwd();
         if (project.workspacePath && project.workspacePath !== ".") {
           try {
