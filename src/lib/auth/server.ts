@@ -34,6 +34,8 @@ import { bearer, genericOAuth } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getCookie } from "@tanstack/react-start/server";
 import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
 import { emailAndPasswordEnabled } from "./email-password";
@@ -60,6 +62,39 @@ const globalAuthRef = globalThis as typeof globalThis & {
   __grokAuthPreviewSecret__?: string;
 };
 function previewAuthSecret(): string {
+  if (globalAuthRef.__grokAuthPreviewSecret__) {
+    return globalAuthRef.__grokAuthPreviewSecret__;
+  }
+  const canPersistLocal =
+    !process.env.DATABASE_URL?.trim() &&
+    !process.env.NODE_TEST_CONTEXT &&
+    process.env.PGLITE_MEMORY !== "1" &&
+    process.env.NODE_ENV !== "production";
+  if (canPersistLocal) {
+    try {
+      const dir = join(process.cwd(), ".nexus-data");
+      const file = join(dir, ".auth-dev-secret");
+      if (existsSync(file)) {
+        const stored = readFileSync(file, "utf8").trim();
+        if (stored.length >= 32) {
+          globalAuthRef.__grokAuthPreviewSecret__ = stored;
+          return stored;
+        }
+      }
+      mkdirSync(dir, { recursive: true });
+      const fresh = randomBytes(32).toString("hex");
+      writeFileSync(file, fresh, { encoding: "utf8", mode: 0o600 });
+      try {
+        chmodSync(file, 0o600);
+      } catch {
+        /* ignore on Windows */
+      }
+      globalAuthRef.__grokAuthPreviewSecret__ = fresh;
+      return fresh;
+    } catch {
+      /* fallback cleanly if fs is read-only */
+    }
+  }
   globalAuthRef.__grokAuthPreviewSecret__ ??= randomBytes(32).toString("hex");
   return globalAuthRef.__grokAuthPreviewSecret__;
 }
@@ -204,11 +239,9 @@ export const auth = betterAuth({
     },
   },
 
-  // Cache the session in the short-lived signed `session_data` cookie so reads
-  // (incl. the client's `/get-session`) skip the DB — this shrinks the "loading"
-  // window and reduces auth flicker. See the `auth` skill for the full
-  // flicker-prevention guidance (gate on `isPending`; SSR the session).
-  session: { cookieCache: { enabled: true, maxAge: 300 } },
+  // Always verify session state against Postgres/PGLite so /api/auth/sign-out
+  // revokes captured session_data/session_token cookies immediately with zero stale cache window.
+  session: { cookieCache: { enabled: false } },
 
   // Local email/password — toggled only via `./email-password` (not a plugin).
   ...(emailAndPasswordEnabled ? { emailAndPassword: { enabled: true } } : {}),

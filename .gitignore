@@ -18,3 +18,4 @@ screenshots/*.jpg
 screenshots/*.json
 artifacts/
 attachments/
+.nexus-data/

@@ -6,7 +6,7 @@ import test from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { createWorkspaceDirectoryMutation } from "../file-system/workspace-writer.server.ts";
 import { createProjectForUser } from "../projects/projects.server.ts";
-import { checkRateLimit, rateLimitResponse, resetRateLimitBuckets } from "../security/rate-limit.server.ts";
+import { checkDistributedRateLimit, checkRateLimit, rateLimitResponse, resetRateLimitBuckets } from "../security/rate-limit.server.ts";
 import { ProtectedPathError } from "../file-system/workspace-writer.server.ts";
 import { getSystemInfrastructureStatus } from "../system/status.server.ts";
 import { getUserSettings, updateUserSettings } from "./user-settings.server.ts";
@@ -41,6 +41,7 @@ test("user settings persist non-sensitive preferences in PGLite and system statu
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0004_rate_limits.sql"), "utf8"));
 
   const sql = {
     query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {
@@ -109,4 +110,17 @@ test("user settings persist non-sensitive preferences in PGLite and system statu
   assert.equal(status.ok, true);
   assert.ok(status.services.some((s) => s.id === "database" && s.state === "running"));
   assert.ok(status.services.some((s) => s.id === "orchestrator-sse"));
+
+  // Distributed DB-backed rate limiter shares limits cleanly across independent restarts/buckets
+  resetRateLimitBuckets();
+  const distPolicy = { keyPrefix: "dist_test", limit: 2, windowMs: 30_000 };
+  const r1 = await checkDistributedRateLimit("user:shared_tenant", distPolicy, sql);
+  const r2 = await checkDistributedRateLimit("user:shared_tenant", distPolicy, sql);
+  const r3 = await checkDistributedRateLimit("user:shared_tenant", distPolicy, sql);
+  assert.equal(r1.source, "database");
+  assert.equal(r1.allowed, true);
+  assert.equal(r2.allowed, true);
+  assert.equal(r3.allowed, false);
+  assert.equal(r3.source, "database");
+  assert.ok(r3.retryAfterSeconds >= 1);
 });

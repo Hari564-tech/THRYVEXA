@@ -13,6 +13,7 @@ const BLOCKED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /\b(?:mkfs|fdisk|diskpart|format\s+[A-Za-z]:|dd\s+if=)/i, reason: "Low-level disk formatting commands are blocked." },
   { pattern: /(?:\bcurl\b|\bwget\b|\biwr\b|\bInvoke-WebRequest\b)[^\n|]*\|\s*(?:sh|bash|zsh|pwsh|powershell|iex|Invoke-Expression)\b/i, reason: "Remote download piped to shell execution is blocked." },
   { pattern: /\b(?:Invoke-Expression|iex)\s*\(/i, reason: "Dynamic shell expression evaluation is blocked." },
+  { pattern: /^(?:powershell|pwsh|cmd(?:\.exe)?|bash|zsh|sh)(?:\s|$)/i, reason: "Interactive sub-shell spawning is blocked by direct-exec policy." },
   { pattern: /\/var\/run\/docker\.sock/i, reason: "Docker socket mounting/access is blocked." },
   { pattern: /(?:~\/\.ssh|\/etc\/shadow|\/etc\/passwd|%USERPROFILE%\\\.ssh)/i, reason: "Credential/system path access is blocked." },
   { pattern: /\b(?:nc|ncat|netcat)\b[^\n]*\s-e\s|\/dev\/tcp\//i, reason: "Reverse shell primitives are blocked." },

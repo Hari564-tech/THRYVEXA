@@ -27,7 +27,10 @@ export async function resolveRequestUser(request: Request): Promise<SessionIdent
     };
   }
 
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await auth.api.getSession({
+    headers: request.headers,
+    query: { disableCookieCache: true },
+  });
   if (!session?.user) return null;
   return {
     id: session.user.id,

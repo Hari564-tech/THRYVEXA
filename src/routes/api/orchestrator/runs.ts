@@ -9,7 +9,10 @@ import { ensureOrchestrationProject, listRunsForUser } from "@/modules/orchestra
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { resolveSafeWorkspacePath } from "@/modules/security/path-guard";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/modules/security/rate-limit.server";
+import {
+  enforceUserAndIpRateLimit,
+  rateLimitResponse,
+} from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 import { getUserSettings } from "@/modules/settings/user-settings.server";
 
@@ -60,7 +63,7 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
           autoExecute?: boolean;
         } | null;
 
-        const rl = checkRateLimit(clientKeyFromRequest(request, user.id), {
+        const rl = await enforceUserAndIpRateLimit(request, user.id, {
           keyPrefix: "orchestrator_run",
           limit: 15,
           windowMs: 60_000,

@@ -3,7 +3,10 @@ import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { ensureProjectUserProfile } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { PathSecurityError } from "@/modules/security/path-guard";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/modules/security/rate-limit.server";
+import {
+  enforceUserAndIpRateLimit,
+  rateLimitResponse,
+} from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 import {
   CommandApprovalRequiredError,
@@ -42,7 +45,7 @@ export const Route = createFileRoute("/api/runner")({
           timeoutMs?: number;
         } | null;
 
-        const rl = checkRateLimit(clientKeyFromRequest(request, user.id), {
+        const rl = await enforceUserAndIpRateLimit(request, user.id, {
           keyPrefix: "runner_exec",
           limit: 30,
           windowMs: 60_000,

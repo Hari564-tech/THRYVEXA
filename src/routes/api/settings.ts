@@ -4,7 +4,10 @@ import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { getSql } from "@/lib/db";
 import { ensureProjectUserProfile } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
-import { checkRateLimit, clientKeyFromRequest, rateLimitResponse } from "@/modules/security/rate-limit.server";
+import {
+  enforceUserAndIpRateLimit,
+  rateLimitResponse,
+} from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 import { getUserSettings, updateUserSettings } from "@/modules/settings/user-settings.server";
 
@@ -38,7 +41,7 @@ export const Route = createFileRoute("/api/settings")({
           return Response.json({ ok: false, error: "Authentication error." }, { status: 500 });
         }
 
-        const rl = checkRateLimit(clientKeyFromRequest(request, user.id), {
+        const rl = await enforceUserAndIpRateLimit(request, user.id, {
           keyPrefix: "settings_put",
           limit: 30,
           windowMs: 60_000,

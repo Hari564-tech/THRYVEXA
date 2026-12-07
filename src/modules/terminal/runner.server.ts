@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { classifyCommand } from "../security/command-policy.ts";
 import { resolveSafeWorkspacePath } from "../security/path-guard.ts";
@@ -83,7 +85,124 @@ function splitCommandArgs(raw: string): string[] {
   return args;
 }
 
-const WINDOWS_SHELL_BINARIES = new Set(["npm", "npx", "pnpm", "yarn", "dir"]);
+const ALLOWED_BINARIES = new Set([
+  "node",
+  "npm",
+  "npx",
+  "pnpm",
+  "yarn",
+  "git",
+  "tsc",
+  "eslint",
+  "prettier",
+  "vitest",
+  "playwright",
+  "ls",
+  "dir",
+  "pwd",
+  "whoami",
+  "which",
+  "where",
+]);
+
+const WORKSPACE_NODE_BIN_MAP: Record<string, string> = {
+  tsc: "typescript/bin/tsc",
+  eslint: "eslint/bin/eslint.js",
+  prettier: "prettier/bin/prettier.cjs",
+  vitest: "vitest/vitest.mjs",
+  playwright: "playwright/cli.js",
+};
+
+function findNpmFamilyCli(binName: "npm" | "npx"): string | null {
+  const file = binName === "npm" ? "npm-cli.js" : "npx-cli.js";
+  const nodeDir = dirname(process.execPath);
+  const candidates = [
+    join(nodeDir, "node_modules", "npm", "bin", file),
+    join(nodeDir, "..", "lib", "node_modules", "npm", "bin", file),
+  ];
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
+
+function resolveExecutableInvocation(
+  bin: string,
+  args: string[],
+  workspaceRoot: string,
+): { spawnBin: string; spawnArgs: string[] } {
+  const lower = bin.toLowerCase();
+  if (lower === "node") {
+    return { spawnBin: process.execPath, spawnArgs: args };
+  }
+  if (lower === "npm" || lower === "npx") {
+    const cli = findNpmFamilyCli(lower);
+    if (!cli) {
+      throw new CommandBlockedError(`Direct Node ${lower} CLI entrypoint unavailable without shell.`);
+    }
+    return { spawnBin: process.execPath, spawnArgs: [cli, ...args] };
+  }
+  const pkgEntry = WORKSPACE_NODE_BIN_MAP[lower];
+  if (pkgEntry) {
+    const full = join(workspaceRoot, "node_modules", pkgEntry);
+    if (existsSync(full)) {
+      return { spawnBin: process.execPath, spawnArgs: [full, ...args] };
+    }
+  }
+  return { spawnBin: bin, spawnArgs: args };
+}
+
+function containsShellMetacharacters(raw: string, tokens: string[]): string | null {
+  if (/[\0\r\n]|`|\$\(|%[A-Za-z_][A-Za-z0-9_]*%/.test(raw)) {
+    return "Control characters, subshells, and environment variable expansion are blocked.";
+  }
+  // Verify unquoted operators don't sneak through a direct argv call
+  for (const tok of tokens) {
+    if (/^(?:&&|\|\||[;|&><]|1>|2>|>>)$/.test(tok)) {
+      return `Shell operator "${tok}" is blocked by direct-exec runner policy.`;
+    }
+  }
+  return null;
+}
+
+function runBuiltinSafeInspect(
+  bin: string,
+  args: string[],
+  cwd: string,
+  workspaceRoot: string,
+  started: number,
+  tier: string,
+): RunnerResult {
+  if (bin === "pwd") {
+    return {
+      ok: true,
+      exitCode: 0,
+      timedOut: false,
+      durationMs: Date.now() - started,
+      tier,
+      stdout: `${cwd}\n`,
+      stderr: "",
+      diagnostics: [],
+    };
+  }
+  const targetArg = args.find((a) => !a.startsWith("-")) ?? ".";
+  const safeTarget =
+    targetArg === "." ? cwd : resolveSafeWorkspacePath(workspaceRoot, targetArg).absolutePath;
+  const entries = readdirSync(safeTarget, { withFileTypes: true })
+    .filter((d) => d.name !== ".git" && d.name !== "node_modules")
+    .slice(0, 200)
+    .map((d) => (d.isDirectory() ? `${d.name}/` : d.name));
+  return {
+    ok: true,
+    exitCode: 0,
+    timedOut: false,
+    durationMs: Date.now() - started,
+    tier,
+    stdout: `${entries.join("\n")}\n`,
+    stderr: "",
+    diagnostics: [],
+  };
+}
 
 export function parseDiagnostics(output: string): ParsedDiagnostic[] {
   const diags: ParsedDiagnostic[] = [];
@@ -152,19 +271,33 @@ export async function runRestrictedCommand(options: {
     cwd = resolveSafeWorkspacePath(options.workspaceRoot, options.relativeCwd.trim()).absolutePath;
   }
 
-  // Only chained read/build segments (when already approved or safe) run clean single command argv
   const tokens = splitCommandArgs(trimmed);
   if (tokens.length === 0) {
     throw new CommandBlockedError("Empty command.");
   }
 
+  const injectionReason = containsShellMetacharacters(trimmed, tokens);
+  if (injectionReason) {
+    throw new CommandBlockedError(injectionReason);
+  }
+
   const bin = tokens[0];
+  const lowerBin = bin.toLowerCase();
+  if (!ALLOWED_BINARIES.has(lowerBin)) {
+    throw new CommandBlockedError(`Executable "${bin}" is outside the runner allowlist.`);
+  }
+
   const args = tokens.slice(1);
   const timeoutMs = Math.max(1_000, Math.min(90_000, options.timeoutMs ?? 30_000));
   const started = Date.now();
 
-  const useWinCmd = process.platform === "win32" && WINDOWS_SHELL_BINARIES.has(bin.toLowerCase());
-  const spawnBin = useWinCmd ? `${bin}.cmd` : bin;
+  if (lowerBin === "dir" || lowerBin === "ls" || lowerBin === "pwd") {
+    const res = runBuiltinSafeInspect(lowerBin, args, cwd, options.workspaceRoot, started, verdict.tier);
+    if (res.stdout) options.onChunk?.("stdout", res.stdout);
+    return res;
+  }
+
+  const { spawnBin, spawnArgs } = resolveExecutableInvocation(bin, args, options.workspaceRoot);
 
   return new Promise<RunnerResult>((resolve, reject) => {
     let stdout = "";
@@ -172,10 +305,10 @@ export async function runRestrictedCommand(options: {
     let timedOut = false;
     let settled = false;
 
-    const child = spawn(spawnBin, args, {
+    const child = spawn(spawnBin, spawnArgs, {
       cwd,
       env: scrubbedChildEnv(),
-      shell: useWinCmd,
+      shell: false,
       stdio: ["ignore", "pipe", "pipe"],
     });
 

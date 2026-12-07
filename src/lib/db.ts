@@ -107,24 +107,37 @@ function createNeonSql(): Promise<Sql> {
 
 async function createPgliteSql(): Promise<Sql> {
   // Embedded Postgres, imported on demand so it never loads on the Neon path.
-  // One in-memory instance per process, shared across HMR module instances, so
-  // data survives source edits (it resets on dev-server restart).
+  // One instance per process, shared across HMR module instances. When running
+  // locally outside unit tests (and when writable), persist on disk under
+  // `.nexus-data/pglite` (or `PGLITE_DATA_DIR`) so data survives server restarts.
   globalRef.__pgliteInstance__ ??= (async () => {
     const { PGlite } = await import("@electric-sql/pglite");
     let extraOpts: {
+      dataDir?: string;
       fsBundle?: Blob;
       pgliteWasmModule?: WebAssembly.Module;
       initdbWasmModule?: WebAssembly.Module;
     } = {};
     try {
-      const { existsSync, readFileSync } = await import("node:fs");
+      const { existsSync, mkdirSync, readFileSync } = await import("node:fs");
       const { join } = await import("node:path");
+      const isUnitTest = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.PGLITE_MEMORY === "1";
+      if (!isUnitTest) {
+        const targetDir = process.env.PGLITE_DATA_DIR?.trim() || join(process.cwd(), ".nexus-data", "pglite");
+        try {
+          mkdirSync(targetDir, { recursive: true });
+          extraOpts.dataDir = targetDir;
+        } catch {
+          /* read-only filesystem fallback to in-memory PGlite */
+        }
+      }
       const distDir = join(process.cwd(), "node_modules", "@electric-sql", "pglite", "dist");
       const dataFile = join(distDir, "pglite.data");
       const wasmFile = join(distDir, "pglite.wasm");
       const initdbFile = join(distDir, "initdb.wasm");
       if (existsSync(dataFile) && existsSync(wasmFile) && existsSync(initdbFile)) {
         extraOpts = {
+          ...extraOpts,
           fsBundle: new Blob([readFileSync(dataFile)]),
           pgliteWasmModule: await WebAssembly.compile(readFileSync(wasmFile)),
           initdbWasmModule: await WebAssembly.compile(readFileSync(initdbFile)),

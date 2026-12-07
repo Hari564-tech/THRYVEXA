@@ -1,168 +1,108 @@
-# Repository Audit & Gap Analysis — TYC AI -> NEXUS IDE
+# NEXUS IDE Architecture Audit & Gap Analysis ("One Prompt → Complete Application")
 
-Audit Date: 2026-11-25  
-Audited Workspace: `d:\TYC OPUS OPENSOURCE`  
-Git Checkpoint: `main` / `backup/pre-nexus-audit` (sanitized baseline)
+**Audit Date:** 2026-12-07  
+**Workspace:** `d:\TYC OPUS OPENSOURCE`  
+**Branch / Baseline:** `feat/nexus-v2` (following M0–M13 + V2 Production Blocker Hardening)  
+**Target:** Autonomous "One Prompt → Complete Application" Builder (Milestones M1–M8)
 
 ---
 
-## 1. Existing Project Capabilities
+## 1. Repository & Stack Inventory
 
-The existing repository (**TYC AI · Traya Yukti Core**) is a working single-app multi-bot AI workspace and one-page website generator:
+| Layer | Detected Implementation | Location |
+|---|---|---|
+| Language & Compiler | TypeScript `^5.7.0` (`strict: true`), Node `v23.11.1` (`--experimental-strip-types` tests) | [tsconfig.json](file:///d:/TYC%20OPUS%20OPENSOURCE/tsconfig.json), [package.json](file:///d:/TYC%20OPUS%20OPENSOURCE/package.json) |
+| Frontend UI | React `^19.2.0`, Tailwind CSS v4 (`@tailwindcss/vite`), Monaco Editor (`@monaco-editor/react`), Lucide React, Sonner, CMDK, Resizable Panels | [src/components/](file:///d:/TYC%20OPUS%20OPENSOURCE/src/components), [src/styles.css](file:///d:/TYC%20OPUS%20OPENSOURCE/src/styles.css) |
+| Full-Stack Server & Routing | TanStack Start (`@tanstack/react-start`), TanStack Router (`src/routeTree.gen.ts`), Vite `v8.3.4`, Nitro (Vercel preset) | [src/router.tsx](file:///d:/TYC%20OPUS%20OPENSOURCE/src/router.tsx), [src/routes/](file:///d:/TYC%20OPUS%20OPENSOURCE/src/routes) |
+| Database & Migrations | Dual PostgreSQL adapter: Neon/Supabase `pg.Pool` when `DATABASE_URL` is set, persistent disk PGLite (`.nexus-data/pglite`) locally | [src/lib/db.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/lib/db.ts), [migrations/](file:///d:/TYC%20OPUS%20OPENSOURCE/migrations) |
+| Authentication & Rate Limiting | Better Auth (`cookieCache: false`, DB-checked sessions), distributed DB rate limits (`ide_rate_limits`) | [src/lib/auth/server.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/lib/auth/server.ts), [src/modules/security/rate-limit.server.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/modules/security/rate-limit.server.ts) |
+| Model Gateway (Current) | Direct `fetch` to Groq, Google Gemini, OpenRouter (BYOK `x-openrouter-key`), plus deterministic offline `cortex.ts` | [src/modules/model-gateway/executor.server.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/modules/model-gateway/executor.server.ts), [src/lib/llm.server.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/lib/llm.server.ts) |
+| Agent Runtime | 15 typed agent definitions (`catalog.ts`), DB-backed DAG orchestration (`engine.server.ts`), legacy chat/crew modes | [src/modules/agents/catalog.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/modules/agents/catalog.ts), [src/modules/orchestrator/engine.server.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/modules/orchestrator/engine.server.ts) |
+| Local Ollama Detected | Ollama REST API active on `http://127.0.0.1:11434` (`nemotron-3-super:cloud`, `YuriiFominYoung/grok-4.5:latest`, `YuriiFominYoung/fable-5:latest`) | Probe verified HTTP 200 |
 
-- **Streaming Multi-Bot Chat (`src/routes/api/chat.ts`, `src/lib/send-prompt.ts`)**: SSE streaming chat across 10 persona-tuned bots (`core`, `veda`, `forge`, `anvil`, `kite`, `scribe`, `lens`, `sentinel`, `muse`, `relay`) and 8 modes (`chat`, `think`, `code`, `creative`, `study`, `startup`, `agent`, `build`).
-- **Crew Board & Group Chat (`src/components/CrewRoom.tsx`, `src/components/GroupRoom.tsx`, `src/lib/crew.ts`, `src/lib/group.ts`, `src/lib/crew-run.ts`)**: Sequential multi-bot turn orchestration across 8 lanes (`strategy`, `research`, `frontend`, `backend`, `marketing`, `brand`, `ops`, `review`) with markdown artifact extraction (`TITLE:` / `STATUS:` / `---`), task checklist cycling (`open -> doing -> done`), and single-file HTML compilation via `shipCrewPage`.
-- **Live Website Preview & Export (`src/components/WebsitePreview.tsx`, `src/lib/parse-site.ts`, `src/components/AppViews.tsx`)**: Extracts `html` code fences into sandboxed `<iframe srcDoc>`, toggles Desktop/Mobile viewports, views source code, copies/downloads HTML, and saves sites into `SitesView`.
-- **Knowledge & Project Library (`src/components/AppViews.tsx`, `src/lib/library-store.ts`, `src/lib/workspace-schema.ts`)**: Stores markdown knowledge notes and ranks up to 4 relevant notes by keyword overlap (`knowledgeDigest`) injected into system prompts.
-- **On-Box Deterministic Fallback (`src/lib/cortex.ts`)**: Deterministic offline fallback (`answerLocally`) handling social greetings, static template websites (`renderSite`), and offline specialist structured notes when cloud LLMs are unavailable or rate-limited.
-- **Persistent Workspace Snapshot (`src/routes/api/workspace.ts`, `src/lib/workspace.server.ts`, `migrations/0002_workspace.sql`)**: Single unowned JSONB row (`id = 'default'`) synced from Zustand stores every 900ms, backed by embedded PGLite or Neon (`pg`), plus `usage_log` token accounting.
-- **Integration Probes (`src/routes/api/integrations.ts`, `src/components/SettingsDialog.tsx`)**: SSRF-hardened HTTPS MCP `initialize` handshake probe and Datadog API/application-key validation + project event posting (credentials stored only in browser `localStorage`).
+---
 
-## 2. Existing Technology Stack
+## 2. Current Architecture Diagram
 
-| Layer | Observed Packages & Config | Evidence |
-| --- | --- | --- |
-| Runtime & Language | Node `v23.11.1`, TypeScript `^5.7.0` (`strict: true`, `allowJs: true`, `checkJs: true`) | `tsconfig.json`, runtime check |
-| Frontend UI | React `^19.2.0`, Tailwind CSS `^4.3.0` (`@tailwindcss/vite`), Lucide React `^0.510.0`, CMDK `^1.1.1`, Sonner `^2.0.7`, React Resizable Panels `^4.6.5` (installed, unused), Recharts `^2.13.0` (installed, unused) | `package.json`, `src/styles.css` |
-| Routing & Full-Stack Server | `@tanstack/react-router` `^1.170.0`, `@tanstack/react-start` `^1.168.60`, Vite `^8.2.0`, Nitro `3.0.260610-beta` (`vercel` preset, `serverDir: "./server"`) | `vite.config.ts`, `src/router.tsx` |
-| State & Validation | Zustand `^5.0.0`, Zod `^4.4.0` (installed, unused in workspace schema), TanStack React Query & React Table (installed, unused) | `package.json`, `src/lib/store.ts` |
-| Database & Auth (Dormant) | `@electric-sql/pglite` `^0.5.4`, `pg` `^8.16.3`, `kysely` `^0.28.5`, `better-auth` `~1.6.30`, `jose` `6.2.9` | `src/lib/db.ts`, `src/lib/auth/*` |
-| QA & Tooling | Playwright `^1.62.0`, ESLint `^9.20.0`, Prettier `^3.4.0`, Git `2.55.0`, GitHub CLI `gh 2.92.0` (Docker NOT installed) | `package.json`, `scripts/browser-smoke.mjs` |
+```mermaid
+flowchart TD
+  UI["React 19 IDE Shell (Monaco, Explorer, ChatComposer, Settings)"]
+  API["TanStack Start API Routes (/api/chat, /api/orchestrator/runs, /api/runner, /api/ide-files, /api/settings)"]
+  AUTH["Better Auth + Distributed Rate Limiter (PGLite / Postgres)"]
+  ORCH["Orchestrator (engine.server.ts + dag.ts + runs.server.ts)"]
+  CTX["Project Context (context.server.ts — SQL keyword LIKE + symbol regex)"]
+  GW["Model Gateway (executor.server.ts — Groq / Gemini / OpenRouter BYOK only)"]
+  FS["Workspace Writer (workspace-writer.server.ts — whole-file writes & ChangeSets)"]
+  RUN["Restricted Runner (runner.server.ts — shell:false allowlist)"]
+  QA["Playwright Browser QA (qa.server.ts)"]
+  DB[("PGLite (.nexus-data/pglite) / Neon Postgres")]
 
-## 3. Existing Agent and Bot Functionality
-
-- **Real LLM Calls vs Heuristic Fallback**: When `GROQ_API_KEY` or `GEMINI_API_KEY` is configured, `/api/chat` streams OpenAI-compatible SSE completions (`openai/gpt-oss-120b`, `qwen/qwen3.8-27b`, or `gemini-3.5-flash`). However, all orchestration logic lives in **client-side browser code** (`src/lib/crew-run.ts`) invoking `/api/chat` sequentially inside `for (...)` loops!
-- **Prompt-Only Multi-Agent Roles**: The 10 bots in `src/lib/bots.ts` (`TYC`, `Veda`, `Forge`, `Anvil`, `Kite`, `Scribe`, `Lens`, `Sentinel`, `Muse`, `Relay`) differ **only** by `system` prompt string, `mode`, and `phases` labels. None of them have real tool execution (no filesystem read/write, no shell execution, no git commands, no browser inspection, no database querying, no structured JSON schema validation).
-- **Group Orchestration Limitations**: `assignAndBuildGroupProject` (added recently in `src/lib/crew-run.ts`) creates 4 fixed tasks (`strategy`, `frontend`, `backend`, `review`), prompts bots sequentially, and produces a **single-file static HTML marketing page** (`shipCrewPage`), NOT an actual multi-file codebase or running application.
-- **No Budget / Loop Control / Server Persistence**: Runs terminate immediately if the browser tab refreshes; no server-side DAG task graph, dependency enforcement, parallel conflict resolution, or iteration/token budget enforcement exists.
-
-## 4. Existing UI/UX Architecture
-
-- **Layout**: Two-column dark shell (`Sidebar` + active view pane + optional right `WebsitePreview` slide-over drawer) defined in `src/components/Workspace.tsx`.
-- **Palette & Typography**: Near-black monochrome palette (`#050505` `--color-void`, `#0b0b0b` `--color-panel`, `#141414` `--color-raised`), `Plus Jakarta Sans` UI + `IBM Plex Mono` mono (`src/styles.css`, `src/routes/__root.tsx`). Note: `react-resizable-panels` is already installed in `package.json` but not wired up.
-- **IDE Gaps in UI**: Zero multi-tab code editor (no Monaco Editor), no file explorer tree, no search/replace or diff viewer, no terminal/problems/output/test bottom panel, no custom agent builder form, no BYOK model gateway UI, no approval prompt drawer, no GitHub/Deployment UI views.
-
-## 5. Existing Database and APIs
-
-- **Schema (`migrations/0002_workspace.sql`)**: Only two tables exist globally: `workspace_state (id, revision, payload, updated_at)` and `usage_log (id, kind, tokens, provider, created_at)`. All workspace data is stuffed into a single JSON blob under row `id = 'default'`.
-- **Auth Schema (`migrations/auth/0001_auth.sql`)**: Pre-wired Better Auth tables (`user`, `session`, `account`, `verification`), intentionally kept un-applied because `.grok/app-env.json` sets `"VITE_AUTH_ENABLED": "false"` and `deploy.database: false`.
-- **API Routes (`src/routes/api/*`)**: Only 4 routes exist:
-  - `GET /api/health`: returns LLM provider readiness, DB source (`neon` or `pglite`), and token sum.
-  - `POST /api/chat`: SSE proxy/streamer to Groq/Gemini with local `cortex.ts` fallback.
-  - `GET / PUT /api/workspace`: loads/saves the single unowned `default` JSON snapshot.
-  - `POST /api/integrations`: SSRF-checked MCP `initialize` probe and Datadog attachment.
-- **Missing APIs**: Auth routes (`/api/auth/*`), OpenRouter BYOK gateway routes, Workspace filesystem APIs, Local Runner/Terminal streaming APIs, Orchestrator task DAG endpoints, Custom Agent CRUD endpoints, GitHub sync routes, Test/Build/Preview verification routes, Deployment routes.
-
-## 6. Existing Integrations
-
-- **LLM Providers**: Groq (`https://api.groq.com/openai/v1/chat/completions`) and Google Gemini (`https://generativelanguage.googleapis.com/v1beta/openai/chat/completions`). **OpenRouter is not integrated yet.**
-- **MCP**: Initial HTTP `initialize` handshake probe in `src/routes/api/integrations.ts` + browser store in `src/lib/integrations-store.ts`. Currently **cannot list tools (`tools/list`) or invoke MCP tools (`tools/call`)**, and agents cannot call them.
-- **App Catalog**: 12 UI toggle badges (`github`, `slack`, `notion`, etc.) in `src/lib/integrations.ts` that are pure text context tags (`describeWorkspace`), with no real OAuth or API actions. (Platform pre-wired helpers exist in `src/lib/app-data/*` for Google Calendar/Drive via Grok gate.)
-- **Git / GitHub**: `gh` CLI (`2.92.0`) is authenticated locally, `.github_repo` points to `ksari192017-design/wood-dove-sunny-otter`, and there was **no `.git` repository initialized** until this audit created the baseline checkpoint.
-- **Datadog**: Live validation & event posting endpoint works when user supplies keys in Settings.
-- **Multiplayer WebRTC**: `src/lib/multiplayer/p2p.ts` provides a WebRTC DataChannel mesh expecting `/api/rtc` (no `/api/rtc` route exists; module is unused).
-
-## 7. Reusable Modules
-
-- **Preservable & Directly Reusable**:
-  - `src/lib/db.ts` + `migrations/*.sql` dual PGLite/Neon Postgres adapter (`Sql` interface)
-  - `src/lib/auth/*` Better Auth + `authMiddleware` + session/bearer verification
-  - `src/lib/env.server.ts`, `src/lib/workspace-schema.ts`, `src/lib/parse-site.ts`
-  - `src/routes/api/integrations.ts` SSRF IP/DNS guard (`publicHttps`, `blockedIp`) for remote MCP safety
-  - `src/components/markdown.tsx`, `src/components/ThinkingTrace.tsx`, `src/components/CommandPalette.tsx`, `src/components/WebsitePreview.tsx` (upgradeable), `src/components/BotStage.tsx`
-  - `src/lib/bots.ts` & `src/lib/crew.ts` personas and lane concepts (bridgeable into 15-agent IDE system)
-  - Platform contracts: `scripts/with-app-env.mjs`, `scripts/browser-smoke.mjs`, `server/middleware/grok-pwa.ts`, `src/components/preview-host-bridge.tsx`, `src/lib/preview-path-prefix.ts`.
-
-## 8. Technical Problems Found During Audit
-
-1. **Exposed Secrets in Source Code**: `src/lib/llm.server.ts` previously contained hardcoded `DEFAULT_KEYS` (`GROQ_API_KEY`, `GEMINI_API_KEY`) directly in TypeScript source. *(Remediated immediately before Git checkpoint; moved to `.env` hydration via `env.server.ts`.)*
-2. **Stale External Process on Port 8080**: `http://127.0.0.1:8080/api/health` returned `404` because PID `28704` serving port `8080` belonged to a separate workspace under `C:\Users\deept\Downloads\2gLOJojQhcX2fLpF-grok-workspace`, not `D:\TYC OPUS OPENSOURCE`.
-3. **Broken Cross-Platform Test Execution**: `package.json` `"test"` runs `node --test 'scripts/**/*.test.mjs'` (single quotes prevent glob expansion in Windows PowerShell, reporting `0` tests). Running `node --test scripts/*.test.mjs` directly yields **186 pass / 11 fail**:
-   - `scripts/grok-pwa-plugin.test.mjs` fails (8 tests) because `src/lib/og/site.json` (`"TYC AI"`) overrides test fixtures.
-   - `scripts/migration-plan.test.mjs` fails (1 test) assuming empty `migrations/`, whereas `migrations/0002_workspace.sql` already exists.
-   - `scripts/with-app-env.test.mjs` and `scripts/check-auth-invariant.test.mjs` fail (2 tests) due to Windows `EPERM` on `fs.symlinkSync`.
-   - `src/lib/cortex.test.ts` fails under `node --experimental-strip-types` because `cortex.ts` uses extensionless ESM import `./bots`.
-4. **ESLint Failures (`npm run lint`)**: Reported **2 errors, 3 warnings** (`workspace-schema.ts` control regex, `app-data/client.server.ts` empty catch block, `send-prompt.ts` unused var, `CrewRoom.tsx` hook deps, `ModeSelector.tsx` fast refresh export).
-5. **No `.git` History**: Workspace had no `.git` folder and `attachments/*.zip` (33.7 MB) + build caches lacked `.gitignore` coverage.
-6. **Env Loading Gap for Server Code**: Without `DEFAULT_KEYS`, Vite/Node dev SSR does not populate non-`VITE_` vars from `.env` unless explicitly loaded (`process.loadEnvFile` added in `env.server.ts`).
-
-## 9. Missing Capabilities (Gap Analysis vs. NEXUS IDE Target)
-
-- **OpenRouter BYOK Gateway**: No OpenRouter API client, live model discovery (`/api/v1/models`), capability matrix, smart/expert/budget/quality/fallback router, tool calling, structured output validation, or cost estimation.
-- **Real 15-Agent Autonomous Engine**: Missing Supervisor, Planner, Architect, Database, Debugger, Testing, Browser, Code Review, and Security operational agents with server-side loop orchestration, DAG task dependencies, file conflict locks, retries, and iteration budgets.
-- **IDE Interface**: Missing Monaco code editor, multi-tab buffer management, file explorer, workspace text search/replace, diff/patch review + rollback, bottom Terminal/Problems/Output/Tests panels, and resizable split panes.
-- **Local Companion Execution Engine**: No sandboxed workspace file APIs, safe command runner, process manager, dev server lifecycle, or build/test log streaming. (Note: Docker is not installed on this host, so execution must implement a strictly bounded path-jailed + allowlisted local runner adapter plus optional Docker adapter interface.)
-- **Project Memory & Indexing**: Only flat note keyword matching; missing file symbol index, architectural decision records (ADRs), scoped retrieval, and project/user isolation.
-- **Auth & Multi-Tenant DB**: Missing per-user ownership, Supabase PostgreSQL RLS schema, user accounts UI, and API authorization middleware enabled on IDE endpoints.
-- **Live Browser QA Loop**: Missing Playwright/browser inspection trigger callable by the Browser & Testing agents to capture screenshots, console errors, and DOM checks on agent-built apps.
-- **Custom Agent Builder & Full MCP**: Missing visual agent configuration/import/export and real MCP `tools/list` + `tools/call` binding scoped per agent.
-- **GitHub & Zero-Budget Cloudflare Deployment Center**: Missing in-IDE git diff/branch/commit/PR workflow and Cloudflare Pages/Workers config validation + deployment readiness checks.
-
-## 10. Security Risks
-
-1. **Unauthenticated Global Workspace API**: `/api/workspace` and `/api/chat` currently have no session verification; all data sits in one unowned `default` DB row.
-2. **Client-Side LocalStorage Secret Storage**: `src/lib/integrations-store.ts` persists MCP bearer tokens and Datadog API/App keys inside browser `localStorage` under `tyc-integrations-v1`. BYOK model keys must remain memory/session-scoped or encrypted at rest with explicit user consent — never logged or stored in plaintext.
-3. **Host Command / Filesystem Risk**: Adding a local runner without strict path canonicalization, `.env`/`.git` protection, command allowlisting, approval gates, and secret redaction would create host compromise and credential exfiltration vulnerabilities.
-4. **Prompt Injection from Repositories & Web Content**: Agents reading untrusted repo files, logs, or fetched docs must treat them strictly as untrusted data with scoped tool permissions and human approval before destructive writes, external network/push actions, or deployments.
-5. **Dual-Secret Hygiene**: Must keep secret redaction active on all server logs, SSE error events, usage telemetry, and audit logs.
-
-## 11. Required Tool Access & External Integrations Status
-
-| Capability | Current Local Availability | External Setup Needed Later |
-| --- | --- | --- |
-| Workspace Read/Write & Node/TypeScript (`v23.11.1`) | Available locally | None |
-| Git (`2.55.0`) & GitHub CLI (`2.92.0`, logged in as `Hari564-tech`) | Available locally | Explicit user permission per remote push/PR |
-| Playwright Chromium (`^1.62.0`) | Installed locally | None |
-| OpenRouter BYOK Gateway | Not yet connected | User's own OpenRouter API key supplied in UI/env at runtime |
-| Groq & Gemini Cloud LLMs | Present in `.env` (server-side) | Optional fallback/secondary providers |
-| Docker Sandbox | **Not installed** on this Windows host | Optional Docker Desktop later; local runner uses restricted workspace execution fallback with explicit boundary labeling |
-| Supabase (PostgreSQL + Auth + RLS) | Not connected locally (`PGLite` active) | User's `SUPABASE_URL`, `SUPABASE_ANON_KEY`, DB URL when enabling hosted cloud auth/DB (Milestone 3/13) |
-| Cloudflare Pages / Workers (`wrangler`) | Not configured yet | Free-tier Cloudflare account/token when deploying live (Milestone 12/13) |
-
-## 12. Recommended Target Architecture (Adapted to Existing Codebase)
-
-Rather than discarding the working TanStack Start + React 19 + Vite + Nitro + PGLite/Neon stack, NEXUS IDE evolves incrementally inside the existing repository:
-
-```text
-src/
-  modules/
-    shared/            # Zod contracts, IDs, workspace & safety primitives
-    security/          # Secret redaction, workspace path jail, command safety classifier, approval rules
-    model-gateway/     # OpenRouter primary adapter + Groq/Gemini/local adapters, capabilities & routing modes
-    agents/            # 15 specialized IDE agents + custom agent registry + legacy TYC bot bridge
-    orchestrator/      # Persistent DAG task graph, dependency resolver, conflict locks, bounded budgets
-    project-context/   # Repo indexer, architecture/decision memory, scoped retrieval
-    file-system/       # Path-safe file ops, unified diffs, patch application, snapshot rollback
-    runner/            # Restricted local command runner (+ Docker adapter interface), process & log manager
-    browser-tools/     # Playwright verification runner, console/network/screenshot capture
-    testing/           # Test runner & regression harness
-    connectors/        # Full MCP client (initialize, tools/list, tools/call) & GitHub integration
-  routes/
-    api/               # Existing (/chat, /health, /workspace, /integrations) + modular NEXUS REST/SSE APIs
-  components/
-    ide/               # Monaco editor, explorer, terminal, bottom panel, right supervisor panel, resizable layout
-    ...                # Preserved TYC views (ChatWindow, CrewRoom, GroupRoom, BotsFloor, SitesView, etc.)
-migrations/            # Shared PGLite + Neon ordered SQL migrations (0002_workspace.sql, 0003_nexus_ide.sql...)
-supabase/migrations/   # Supabase PostgreSQL + Auth RLS policies ready for zero-budget cloud deploy
-.agents/               # Antigravity + Windsurf shared coordination rules, skills, and checklists
-docs/                  # Detailed audit, test reports, architecture & release documentation
+  UI --> API
+  API --> AUTH
+  API --> ORCH
+  API --> RUN
+  ORCH --> CTX
+  ORCH --> GW
+  ORCH --> FS
+  ORCH --> RUN
+  API --> QA
+  AUTH --> DB
+  ORCH --> DB
+  CTX --> DB
+  FS --> DB
 ```
 
-## 13. Development Milestone Plan (`M0` – `M13`)
+---
 
-| Milestone | Scope | Primary Deliverables | Exit Gate |
-| --- | --- | --- | --- |
-| **M0** | Repository Audit & Checkpoint | Secret cleanup, `.gitignore`, `.env.example`, Git `main` + `backup/pre-nexus-audit`, `docs/AUDIT.md`, `PROGRESS.md` | Verified audit & clean Git baseline |
-| **M1** | Architecture & Security Foundations | `src/modules/{shared,security,model-gateway,agents,orchestrator}`, `migrations/0003_nexus_ide.sql`, `supabase/migrations/0001_nexus_core.sql`, docs (`ARCHITECTURE.md`, `SECURITY.md`, `DATABASE.md`), unit tests, lint cleanup | Typecheck, lint, PGLite migration test, and unit tests pass |
-| **M2** | Premium IDE Workspace UI | Top bar, left rail, Monaco editor + tabs + explorer + diff viewer, right Supervisor panel, bottom Terminal/Problems/Tests panel, resizable layout + persisted preferences | Browser UI renders cleanly on desktop & mobile |
-| **M3** | Authentication & Isolation | User registration/sign-in, project ownership, permission guards, Supabase RLS wiring + PGLite local user isolation | Auth tests + unauthorized access rejection verified |
-| **M4** | OpenRouter & BYOK Model Gateway | OpenRouter live model fetch, capability registry, memory/session BYOK validation, smart/expert/budget/quality/fallback router, cost & token ledger | Live connection test + mocked/unit tests + secret redaction checks |
-| **M5** | 15-Agent Runtime & Orchestrator | Server-side Supervisor + 14 specialist agents, structured message passing, DAG parallel scheduler, budgets, pause/resume/cancel | Multi-step plan execution & structured output validation pass |
-| **M6** | Project Memory & Context Engine | Repo symbol/file indexer, scoped retrieval, architecture/decision memory, context compression | Scoped retrieval isolated per project/user |
-| **M7** | Safe File System & Diff/Rollback | Atomic workspace reads/writes, global search/replace with preview, unified diff viewer, per-change rollback, user conflict detection | Path traversal & silent overwrite tests pass |
-| **M8** | Local Companion Runner | Allowlisted execution API, streaming stdout/stderr, dependency install, process stop, timeout cleanup, Docker adapter interface | Build/test command streaming & command-policy blocks verified |
-| **M9** | Live Preview & Browser QA | Integratedlocalhost/app preview, responsive viewports, Playwright automated verification, console/network & screenshot capture | End-to-end Playwright inspection verified |
-| **M10** | Quality, Testing & Self-Repair Engine | Debugger root-cause loop, automated regression re-runs, independent Code Review & Security scan, internal benchmarks | Deliberate bug injected -> fixed -> verified |
-| **M11** | Custom Agent Builder & MCP/GitHub | Visual agent CRUD/test/export, MCP tool assignment per agent, GitHub branch/diff/commit/PR with explicit push approval | Custom agent & scoped MCP execution tested |
-| **M12** | Deployment Center (Cloudflare Free) | `DEPLOYMENT.md`, `wrangler`/Cloudflare Pages+Workers config checks, env validator, health probe, rollback guide | Config validation & health checks pass |
-| **M13** | Public Beta Readiness | Run full Acceptance Matrix (TEST 1–20), independent Windsurf review prep, dependency/security audit, complete doc suite | All 20 acceptance tests verified or exact blockers documented |
+## 3. Existing 15 Agents Inventory & Reality Check
+
+Defined in [src/modules/agents/catalog.ts](file:///d:/TYC%20OPUS%20OPENSOURCE/src/modules/agents/catalog.ts):
+
+| # | Current ID & Name | Current Responsibility | How It Really Works Today | Target M1–M8 Role Mapping |
+|---|---|---|---|---|
+| 1 | `supervisor` (TYC Supervisor) | Orchestration lead | Calls LLM once to emit JSON tasks or falls back to a fixed 3-task DAG (`architect` → `backend` → `code-review`) | **1. Conductor (Orchestrator)** |
+| 2 | `planner` (Kite Planner) | Requirements & dependency planning | Prompt-only LLM role; does not generate numbered `PRD.md` or enforce requirement traceability `coverage = 1.0` | **2. Requirements Analyst** & **4. Planner** |
+| 3 | `architect` (Nexus Architect) | System & API design | Writes text or prose; lacks contract-first `contracts/openapi.yaml` & dependency ordering gates | **3. Architect** |
+| 4 | `researcher` (Veda Research) | Docs & compatibility research | Static scoped retrieval / LLM completion; no dedicated semantic vector search tool | Merged/mapped alongside **Requirements / Docs** |
+| 5 | `ui-ux` (Muse UI/UX) | Interface design specs | Prompt-only output or whole-file write; no structured `docs/UI_SPEC.md` gate | **5. UI/UX Designer** |
+| 6 | `frontend` (Forge Frontend) | React/TS UI engineering | Returns `{ files: [{ path, content }] }` whole-file JSON blobs; no incremental `edit_file` tool loop | **9. Frontend Engineer** |
+| 7 | `backend` (Anvil Backend) | API & business logic | Whole-file JSON writes via completion text; drifts from frontend calls without OpenAPI verification | **8. Backend Engineer** |
+| 8 | `database` (Schema Guardian) | Postgres/SQL schemas | Whole-file JSON writes; not connected cleanly before backend via explicit `contracts/schema.*` phase | **6. Data Modeler** |
+| 9 | `debugger` (Trace Debugger) | Root-cause analysis & patches | Used inside `repair-loop.server.ts` (`MAX_REPAIR_ITERATIONS = 3`) without convergence metric `|E_t| < |E_{t-1}|` or strategy escalation | **13. Debugger / Fixer** |
+| 10 | `testing` (Verifier QA) | Unit/integration tests | Runs one command (`npm run typecheck` or `npm test`) without requirement-mapped test generation | **11. Test Engineer** |
+| 11 | `browser` (DOM Inspector) | Playwright visual checks | Exists as prompt persona; Playwright QA (`qa.server.ts`) runs via separate API, not as a live agent tool | **12. Build/Runtime** + **Preview QA** |
+| 12 | `security` (Sentinel Security) | AppSec audit | Static prompt + path/secret scanner; lacks full OWASP tool-driven audit workflow | **10. Security Engineer** |
+| 13 | `code-review` (Independent Reviewer) | Diff & architecture audit | Text review or JSON `{ approved, criticalIssues }`; lacks automated contract consistency diff checker | **14. Code Reviewer** |
+| 14 | `devops` (Relay DevOps) | Build & Cloudflare deploy | Marked human-approval gated; no interactive `start_process` / `read_process_logs` / `http_request` smoke tools | **7. API Designer** (or Build/Runtime bridge) |
+| 15 | `documentation` (Scribe Docs) | README & docs | Prompt-only markdown generation; does not auto-maintain `PROJECT_MEMORY.md` & rolling summaries | **15. Docs & Memory Keeper** |
+
+*Communication mechanism today:* Workers do **not** run tool-calling loops against a sandbox tool registry (`list_dir`, `edit_file`, `grep`, `run_command`, etc.). Instead, `engine.server.ts` builds one user message from upstream `resultSummary` strings (`slice`) and expects one completion containing JSON `{ summary, files }`.
+
+---
+
+## 4. Root Causes Why Large Multi-File Applications Fail Today
+
+1. **Single-Pass / Coarse Prompt Execution**: Even with DAG orchestration, there is no Phase 0 Clarification → Phase 1 `PRD.md` (with requirement IDs) → Phase 2 Contract (`contracts/openapi.yaml`, `contracts/schema.*`) → Phase 3 Traceable Task Graph (`coverage = 1.0`). When JSON parsing fails or truncates, the supervisor drops to a generic 3-task fallback.
+2. **Incomplete DAG Scheduling Math**: `dag.ts` validates cycles (DFS) and write-path locks (`maxConcurrency = 3`), **but lacks Kahn's topological readiness algorithm, critical-path priority ordering (`prio(v) = effort(v) + max prio(children)`), and task-size enforcement** (`est_tokens <= 0.4 * A`, `<= 5` files, `<= ~300` lines per call).
+3. **No Vector Embeddings or Auto-Maintained Project Memory**: `context.server.ts` stores coarse notes and regex symbols in PGLite/Postgres and retrieves with SQL `LIKE` pattern matching. There are no chunked embeddings (`~400` tokens, `50` overlap via Ollama `/api/embed`), cosine similarity ranking, `PROJECT_MEMORY.md`, or `PROJECT_RULES.md`.
+4. **Unbudgeted Context Truncation**: Context injection uses hardcoded character slices (`slice(0, 2000)`, `slice(0, 3000)`) instead of computed `A = C - S - O` knapsack packing (`score = 0.4*cos_sim + 0.3*dep_proximity + 0.2*recently_edited + 0.1*explicit`) or rolling summarization above `70%` of `A`.
+5. **Missing Weighted Verification Pipeline**: `engine.server.ts` only runs `npm run typecheck` or `npm test` after `testing` tasks and does not orchestrate the full ordered gate pipeline (`install(1) → typecheck(2) → lint(1) → build(3) → unit_tests(3) → smoke(3) → runtime_health(3)`) with threshold `Q >= 0.9 * Q_max`.
+6. **Whole-File Rewrites Instead of `edit_file` Patching**: Agents emit full `{ path, content }` JSON files, risking truncation bugs, lost code, and JSON escaping syntax errors inside model completions rather than calling targeted `edit_file(path, search, replace)` tools.
+7. **Missing Convergence Repair, Exponential Backoff, & Loop Protection**: Retries in `executor.server.ts` only wait 150ms–300ms (max 1 retry per endpoint); there is no `min(30s, 1s*2^k) + jitter` backoff, no repeated-tool-call loop detector (`>2` identical calls in 10 steps), and no error-count convergence check (`|E_t| < |E_{t-1}|` with 4-step escalation).
+8. **Frontend / Backend Contract Drift**: No `contracts/openapi.yaml` source of truth or automated static verification ensuring every frontend API call matches a defined & implemented backend route (`calls_in_frontend - endpoints_defined = ∅`, `endpoints_defined - endpoints_implemented = ∅`).
+9. **No Ollama Local Model Integration**: No `LLMProvider` abstraction, no `OllamaProvider` (`/api/tags`, `/api/show`, `/api/chat`, `/api/embed`, `/api/pull`), no JSON-schema tool-calling fallback for non-tool local models, and no `Models & Ollama` Settings view.
+
+---
+
+## 5. Gap Matrix vs. Target Architecture (Milestones M1–M8)
+
+| Milestone | Scope | Status Before Upgrade | Required Additions |
+|---|---|---|---|
+| **M1** | Audit + `LLMProvider` + `OllamaProvider` + Settings UI | `executor.server.ts` hardcoded to OpenRouter/Groq/Gemini | `LLMProvider` interface, `OllamaProvider`, tool-call JSON fallback, backend `/api/ollama/*` routes, `Models & Ollama` Settings tab persisted in DB |
+| **M2** | Tool Layer + `edit_file` + Process Manager + DB Events | File writer/runner routes exist separately | Strict JSON-schema tool registry (`list_dir`, `read_file`, `glob`, `grep`, `write_file`, `edit_file`, `delete_file`, `move_file`, `run_command`, `start_process`, `read_process_logs`, `stop_process`, `http_request`, `search_code`, `ask_user`, `update_plan`) |
+| **M3** | Permission Engine + Approval UI + Checkpoints + Audit Log | Basic approval boolean on runner & `devops` tasks | Modes (`Ask`, `Plan`, `Auto-accept edits`, `Full auto`), `Tool(pattern)` rule engine (`deny > ask > allow`), risk badges, diff/hunk approval card + shortcuts, Git shadow/checkpoint rewind & undo |
+| **M4** | Conductor + Intake/PRD/Architect/Planner + Plan Review | Single supervisor JSON pass | Phases 0–4 state machine, numbered PRD & `R` traceability (`coverage = 1.0`), critical-path DAG validator, interactive Plan Review UI |
+| **M5** | Scheduler + Token Knapsack Packer + Ollama Embeddings | Fixed 3-worker DAG + char slices | `score(i)` knapsack packer (`A = C - S - O`), 70% rolling summarization, Ollama `nomic-embed-text` vector index by SHA-256 hash |
+| **M6** | Contract-First Spec Builders + Contract Checker | Independent unverified frontend/backend generation | Role-specialized tool-using builders wired to `contracts/openapi.yaml` & `contracts/schema.*` + AST/fetch contract checker |
+| **M7** | Weighted Gates + Convergence Repair + Verification UI | Basic `repair-loop.server.ts` (3 tries) | 7-gate score `Q`, `|E_t| < |E_{t-1}|` + stagnation escalation (`T_max = 6`), loop detector, live Preview console overlay + Verification Dashboard |
+| **M8** | Docs/Memory Keeper + Polish + E2E Acceptance App | Static `README.md` only | Auto-maintained `PROJECT_MEMORY.md`, editable `PROJECT_RULES.md`, `/rewind` & `/mode` slash commands, full 60+ file / 25+ task acceptance run + `docs/USAGE.md` |

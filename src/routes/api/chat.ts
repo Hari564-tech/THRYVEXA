@@ -6,6 +6,11 @@ import type { Mode, ToolFlags } from "@/lib/types";
 import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
 import { findSpecializedAgent, SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { RoutingModeSchema } from "@/modules/model-gateway/types";
+import { resolveRequestUser } from "@/modules/security/auth-session.server";
+import {
+  enforceUserAndIpRateLimit,
+  rateLimitResponse,
+} from "@/modules/security/rate-limit.server";
 import { redactSecrets } from "@/modules/security/redact";
 
 type IdeChatMode = "ask" | "plan" | "build" | "debug" | "review" | "agent";
@@ -236,9 +241,18 @@ export const Route = createFileRoute("/api/chat")({
           "@/lib/llm.server"
         );
         const { allowChat, knowledgeForPrompt, recordUsage } = await import("@/lib/workspace.server");
+        const sessionUser = await resolveRequestUser(request).catch(() => null);
         const forceLocal = requestedModel === "tyc-local" || isSocial(question) || cloudUnavailable();
-        if (!allowChat(request, forceLocal ? 60 : 20)) {
-          return Response.json({ error: "TYC is rate-limited right now. Wait a moment and try again." }, { status: 429 });
+        const distRl = await enforceUserAndIpRateLimit(request, sessionUser?.id, {
+          keyPrefix: "chat_api",
+          limit: forceLocal ? 60 : 25,
+          windowMs: 60_000,
+        });
+        if (!distRl.allowed || !allowChat(request, forceLocal ? 60 : 20)) {
+          return rateLimitResponse(
+            distRl.allowed ? { allowed: false, remaining: 0, retryAfterSeconds: 5 } : distRl,
+            "TYC is rate-limited right now. Wait a moment and try again.",
+          );
         }
         if (forceLocal) {
           return localResponse(localInput, isSocial(question) ? "Here" : "Local core");
