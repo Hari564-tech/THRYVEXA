@@ -20,6 +20,7 @@ import {
   Sparkles,
   Square,
   Tablet,
+  Workflow,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -198,6 +199,14 @@ export function RightIntelligencePanel() {
                       reloads open editor tabs, and runs typecheck/test verification. Use <strong>Ask/Plan</strong> for
                       read-only inspection or <strong>Agent/Build/Debug</strong> for direct code edits.
                     </p>
+                    <button
+                      type="button"
+                      onClick={() => useTYC.getState().setView("command")}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-medium text-accent hover:bg-accent/20"
+                    >
+                      <Workflow className="size-3.5" />
+                      Open Engineering Command Centre
+                    </button>
                   </div>
                 ) : (
                   activeConvo.messages.map((m, idx) => {

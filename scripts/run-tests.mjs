@@ -28,6 +28,8 @@ const TEST_FILES = [
   "src/modules/terminal/runner.test.ts",
   "src/modules/browser-tools/qa.test.ts",
   "src/modules/orchestrator/repair-loop.test.ts",
+  "src/modules/loop-engine/loop-engine.test.ts",
+  "src/modules/loop-engine/loop-benchmarks.test.ts",
   "src/modules/agent-runtime/workspace-agent.test.ts",
   "src/modules/agents/custom-agents.test.ts",
   "src/modules/deploy/readiness.test.ts",

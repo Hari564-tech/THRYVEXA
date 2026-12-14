@@ -2,6 +2,7 @@ export type Mode = "chat" | "think" | "code" | "creative" | "study" | "startup" 
 
 export const APP_VIEWS = [
   "ide",
+  "command",
   "home",
   "sites",
   "bots",

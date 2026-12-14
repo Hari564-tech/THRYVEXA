@@ -33,12 +33,14 @@ import { Route as ApiDesktopWorkspaceRouteImport } from './routes/api/desktop/wo
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
 import { Route as ApiHealthLiveRouteImport } from './routes/api/health/live'
 import { Route as ApiHealthReadyRouteImport } from './routes/api/health/ready'
+import { Route as ApiLoopRunsRouteImport } from './routes/api/loop/runs'
 import { Route as ApiMcpToolsRouteImport } from './routes/api/mcp/tools'
 import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestrator/repair'
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
 import { Route as ApiSystemStatusRouteImport } from './routes/api/system/status'
 import { Route as ApiConnectorsGoogleCallbackRouteImport } from './routes/api/connectors.google.callback'
+import { Route as ApiLoopRunsIdRouteImport } from './routes/api/loop/runs.$id'
 import { Route as ApiOrchestratorRunsIdRouteImport } from './routes/api/orchestrator/runs.$id'
 
 const IndexRoute = IndexRouteImport.update({
@@ -161,6 +163,11 @@ const ApiHealthReadyRoute = ApiHealthReadyRouteImport.update({
   path: '/ready',
   getParentRoute: () => ApiHealthRoute,
 } as any)
+const ApiLoopRunsRoute = ApiLoopRunsRouteImport.update({
+  id: '/api/loop/runs',
+  path: '/api/loop/runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMcpToolsRoute = ApiMcpToolsRouteImport.update({
   id: '/api/mcp/tools',
   path: '/api/mcp/tools',
@@ -192,6 +199,11 @@ const ApiConnectorsGoogleCallbackRoute =
     path: '/google/callback',
     getParentRoute: () => ApiConnectorsRoute,
   } as any)
+const ApiLoopRunsIdRoute = ApiLoopRunsIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => ApiLoopRunsRoute,
+} as any)
 const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
   id: '/$id',
   path: '/$id',
@@ -223,12 +235,14 @@ export interface FileRoutesByFullPath {
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
+  '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
+  '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesByTo {
@@ -256,12 +270,14 @@ export interface FileRoutesByTo {
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
+  '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
+  '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRoutesById {
@@ -290,12 +306,14 @@ export interface FileRoutesById {
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
+  '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
+  '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
 }
 export interface FileRouteTypes {
@@ -325,12 +343,14 @@ export interface FileRouteTypes {
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
+    | '/api/loop/runs'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
     | '/api/connectors/google/callback'
+    | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -358,12 +378,14 @@ export interface FileRouteTypes {
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
+    | '/api/loop/runs'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
     | '/api/connectors/google/callback'
+    | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
   id:
     | '__root__'
@@ -391,12 +413,14 @@ export interface FileRouteTypes {
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
+    | '/api/loop/runs'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
     | '/api/connectors/google/callback'
+    | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
   fileRoutesById: FileRoutesById
 }
@@ -423,6 +447,7 @@ export interface RootRouteChildren {
   ApiDeployReadinessRoute: typeof ApiDeployReadinessRoute
   ApiDesktopWorkspaceRoute: typeof ApiDesktopWorkspaceRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
+  ApiLoopRunsRoute: typeof ApiLoopRunsRouteWithChildren
   ApiMcpToolsRoute: typeof ApiMcpToolsRoute
   ApiOrchestratorRepairRoute: typeof ApiOrchestratorRepairRoute
   ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
@@ -599,6 +624,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiHealthReadyRouteImport
       parentRoute: typeof ApiHealthRoute
     }
+    '/api/loop/runs': {
+      id: '/api/loop/runs'
+      path: '/api/loop/runs'
+      fullPath: '/api/loop/runs'
+      preLoaderRoute: typeof ApiLoopRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mcp/tools': {
       id: '/api/mcp/tools'
       path: '/api/mcp/tools'
@@ -640,6 +672,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/connectors/google/callback'
       preLoaderRoute: typeof ApiConnectorsGoogleCallbackRouteImport
       parentRoute: typeof ApiConnectorsRoute
+    }
+    '/api/loop/runs/$id': {
+      id: '/api/loop/runs/$id'
+      path: '/$id'
+      fullPath: '/api/loop/runs/$id'
+      preLoaderRoute: typeof ApiLoopRunsIdRouteImport
+      parentRoute: typeof ApiLoopRunsRoute
     }
     '/api/orchestrator/runs/$id': {
       id: '/api/orchestrator/runs/$id'
@@ -689,6 +728,18 @@ const ApiProjectsRouteWithChildren = ApiProjectsRoute._addFileChildren(
   ApiProjectsRouteChildren,
 )
 
+interface ApiLoopRunsRouteChildren {
+  ApiLoopRunsIdRoute: typeof ApiLoopRunsIdRoute
+}
+
+const ApiLoopRunsRouteChildren: ApiLoopRunsRouteChildren = {
+  ApiLoopRunsIdRoute: ApiLoopRunsIdRoute,
+}
+
+const ApiLoopRunsRouteWithChildren = ApiLoopRunsRoute._addFileChildren(
+  ApiLoopRunsRouteChildren,
+)
+
 interface ApiOrchestratorRunsRouteChildren {
   ApiOrchestratorRunsIdRoute: typeof ApiOrchestratorRunsIdRoute
 }
@@ -723,6 +774,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiDeployReadinessRoute: ApiDeployReadinessRoute,
   ApiDesktopWorkspaceRoute: ApiDesktopWorkspaceRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
+  ApiLoopRunsRoute: ApiLoopRunsRouteWithChildren,
   ApiMcpToolsRoute: ApiMcpToolsRoute,
   ApiOrchestratorRepairRoute: ApiOrchestratorRepairRoute,
   ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,

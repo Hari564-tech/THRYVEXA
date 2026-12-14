@@ -12,6 +12,7 @@ import {
   Settings,
   Share2,
   User,
+  Workflow,
 } from "lucide-react";
 import { toast } from "sonner";
 import { switchDesktopWorkspaceFolder, useNexusDesktop } from "@/lib/desktop-bridge";
@@ -233,6 +234,21 @@ export function TopNav() {
             </button>
           </div>
         ) : null}
+
+        <button
+          type="button"
+          onClick={() => setView(view === "command" ? "ide" : "command")}
+          className={cn(
+            "inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-xs font-medium whitespace-nowrap hover:border-accent/50",
+            view === "command"
+              ? "border-accent/50 bg-accent/15 text-accent"
+              : "border-line bg-void text-ink hover:bg-raised",
+          )}
+          title="Open THRYVEXA Loop Engine · Engineering Command Centre"
+        >
+          <Workflow className="size-3.5 shrink-0 text-accent" />
+          <span className="hidden xl:inline">{view === "command" ? "Editor" : "Loop Engine"}</span>
+        </button>
 
         <button
           type="button"

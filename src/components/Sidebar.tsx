@@ -20,6 +20,7 @@ import {
   TestTube2,
   Trash2,
   Users,
+  Workflow,
   Wrench,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -32,6 +33,7 @@ import { UserProfile } from "./UserProfile";
 
 const IDE_NAV: { id: AppView; label: string; icon: LucideIcon }[] = [
   { id: "ide", label: "Workspace", icon: Code2 },
+  { id: "command", label: "Command Centre", icon: Workflow },
   { id: "projects", label: "Projects", icon: FolderKanban },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "marketplace", label: "Marketplace", icon: Store },

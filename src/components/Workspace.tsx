@@ -33,6 +33,7 @@ import { CustomAgentBuilder } from "./ide/CustomAgentBuilder";
 import { DeployReadinessPanel } from "./ide/DeployReadinessPanel";
 import { DesktopOnboardingAndEvents } from "./ide/DesktopOnboardingAndEvents";
 import { GitSyncPanel } from "./ide/GitSyncPanel";
+import { CommandCentreView } from "./ide/CommandCentreView";
 import { IdeWorkspace } from "./ide/IdeWorkspace";
 import { McpManagementView } from "./ide/McpManagementView";
 import { TopNav } from "./ide/TopNav";
@@ -139,6 +140,7 @@ export function Workspace() {
         <TopNav />
 
         {view === "ide" && <IdeWorkspace />}
+        {view === "command" && <CommandCentreView />}
         {view === "home" && <ChatWindow />}
         {(view === "knowledge" || view === "memory") && <KnowledgeHub />}
         {view === "sites" && <SitesView />}

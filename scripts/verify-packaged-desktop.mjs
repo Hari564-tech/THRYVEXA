@@ -334,6 +334,28 @@ async function main() {
         path: join(ROOT, "screenshots", `desktop-room-${roomLabel.split(" ")[0].toLowerCase()}.png`),
       });
     }
+    // Verify Loop Engine Command Centre UI & honest offline BLOCKED run state
+    await win1.getByTitle("Command Centre", { exact: true }).first().click();
+    await win1.getByText("THRYVEXA LOOP ENGINE").first().waitFor({ state: "visible", timeout: 10_000 });
+    const offlineLoopProbe = await win1.evaluate(async () => {
+      const res = await fetch("/api/loop/runs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ objective: "Build todo app without configured key", stream: false }),
+      });
+      const json = await res.json();
+      return {
+        status: res.status,
+        loopPhase: json?.detail?.run?.loopPhase ?? null,
+        stopReason: json?.detail?.run?.stopReason ?? null,
+      };
+    });
+    assert.equal(offlineLoopProbe.loopPhase, "BLOCKED", `Expected offline loop run to stop at BLOCKED, got ${JSON.stringify(offlineLoopProbe)}`);
+    assert.equal(offlineLoopProbe.stopReason, "AI_NOT_CONFIGURED");
+    await win1.getByRole("button", { name: "Refresh" }).click();
+    await win1.waitForTimeout(300);
+    await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-1d-command-centre.png") });
+
     await win1.getByTitle("Workspace", { exact: true }).first().click();
     await win1.getByText("Antigravity Workspace Agent").first().waitFor({ state: "visible", timeout: 10_000 });
     await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-1c-workspace.png") });
