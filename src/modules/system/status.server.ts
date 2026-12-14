@@ -16,20 +16,34 @@ export interface InfrastructureServiceCheck {
   checkedAt: string;
 }
 
+export interface AuthProviderFlags {
+  google: boolean;
+  github: boolean;
+}
+
 export interface SystemInfrastructureStatus {
   ok: boolean;
   cloudReady: boolean;
   checkedAt: string;
+  authProviders: AuthProviderFlags;
   services: InfrastructureServiceCheck[];
   environmentSummary: {
     nodeVersion: string;
     platform: string;
     authEnabled: boolean;
+    authProviders: AuthProviderFlags;
     hasDatabaseUrl: boolean;
     hasOpenRouterEnv: boolean;
     hasGroqEnv: boolean;
     hasGeminiEnv: boolean;
     xaiDisabled: boolean;
+  };
+}
+
+export function getConfiguredAuthProviders(): AuthProviderFlags {
+  return {
+    google: Boolean(process.env.GOOGLE_CLIENT_ID?.trim() && process.env.GOOGLE_CLIENT_SECRET?.trim()),
+    github: Boolean(process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()),
   };
 }
 
@@ -44,16 +58,16 @@ export async function getSystemInfrastructureStatus(options: {
   // 1. Frontend & Backend API server (running in current runtime)
   services.push({
     id: "frontend-web",
-    name: "Frontend IDE Shell (Vite / React 19)",
+    name: "THRYVEXA Frontend IDE Shell (Vite / React 19)",
     state: "running",
     latencyMs: 1,
-    detail: "Serving dark/light NEXUS IDE shell and interactive panels.",
+    detail: "Serving dark/light THRYVEXA IDE shell and interactive panels.",
     checkedAt,
   });
 
   services.push({
     id: "backend-api",
-    name: "Backend API Gateway (TanStack Start / Nitro)",
+    name: "THRYVEXA Backend API Gateway (TanStack Start / Nitro)",
     state: "running",
     latencyMs: 1,
     detail: "Auth guards, rate limits, and SSE routes active.",
@@ -87,16 +101,27 @@ export async function getSystemInfrastructureStatus(options: {
     openrouterKey: options.hasSessionByok ? "session_byok" : process.env.OPENROUTER_API_KEY,
     groqKey: process.env.GROQ_API_KEY,
     geminiKey: process.env.GEMINI_API_KEY,
+    openaiKey: process.env.OPENAI_API_KEY,
+    anthropicKey: process.env.ANTHROPIC_API_KEY,
+    deepseekKey: process.env.DEEPSEEK_API_KEY,
+    mistralKey: process.env.MISTRAL_API_KEY,
+    togetherKey: process.env.TOGETHER_API_KEY,
+    fireworksKey: process.env.FIREWORKS_API_KEY,
+    perplexityKey: process.env.PERPLEXITY_API_KEY,
+    cohereKey: process.env.COHERE_API_KEY,
+    ollamaBaseUrl: process.env.OLLAMA_BASE_URL,
   });
-  const activeCloud = providers.has("openrouter") || providers.has("groq") || providers.has("gemini");
+  const activeCloud = [...providers].some((p) => p !== "local" && p !== "ollama");
+  const activeProvidersList = [...providers].filter((p) => p !== "local");
   services.push({
     id: "model-gateway",
-    name: "Model Gateway & BYOK Router",
-    state: activeCloud ? "running" : "degraded",
+    name: "THRYVEXA Model Gateway & BYOK Router",
+    state: activeProvidersList.length > 0 ? "running" : "degraded",
     latencyMs: 1,
-    detail: activeCloud
-      ? `Active providers: ${[...providers].filter((p) => p !== "local").join(", ")}`
-      : "No cloud provider configured; running local deterministic cortex fallback.",
+    detail:
+      activeProvidersList.length > 0
+        ? `Active providers: ${activeProvidersList.join(", ")}`
+        : "No cloud provider configured; configure a cloud API key or local Ollama in Model Gateway.",
     checkedAt,
   });
 
@@ -112,7 +137,7 @@ export async function getSystemInfrastructureStatus(options: {
 
   services.push({
     id: "orchestrator-sse",
-    name: "15-Agent DAG Orchestrator (SSE)",
+    name: "Multi-Agent DAG Orchestrator (SSE)",
     state: dbState === "running" ? "running" : "degraded",
     latencyMs: 1,
     detail: "Persistent DAG runs, file write locks, and repair loop ready.",
@@ -147,7 +172,7 @@ export async function getSystemInfrastructureStatus(options: {
   const deploy = evaluateDeploymentReadiness(options.workspaceRoot);
   services.push({
     id: "cloud-deploy",
-    name: "Cloudflare & Supabase Readiness",
+    name: "Cloud Deployment Readiness",
     state: deploy.ok && deploy.buildArtifactsReady ? "running" : deploy.ok ? "degraded" : "error",
     latencyMs: 2,
     detail: `Score ${deploy.readyScore}% · ${deploy.buildArtifactsReady ? "Production bundle ready" : "Build required"}`,
@@ -157,17 +182,20 @@ export async function getSystemInfrastructureStatus(options: {
   const hasDatabaseUrl = Boolean(process.env.DATABASE_URL?.trim());
   const ok = dbState === "running";
   const cloudReady = ok && activeCloud && hasDatabaseUrl && deploy.ok;
+  const authProviders = getConfiguredAuthProviders();
 
   return {
     ok,
     cloudReady,
     checkedAt,
+    authProviders,
     services,
     environmentSummary: {
       nodeVersion: process.version,
       platform: process.platform,
       authEnabled: process.env.VITE_AUTH_ENABLED !== "false",
-      hasDatabaseUrl: Boolean(process.env.DATABASE_URL?.trim()),
+      authProviders,
+      hasDatabaseUrl,
       hasOpenRouterEnv: Boolean(process.env.OPENROUTER_API_KEY?.trim()),
       hasGroqEnv: Boolean(process.env.GROQ_API_KEY?.trim()),
       hasGeminiEnv: Boolean(process.env.GEMINI_API_KEY?.trim()),

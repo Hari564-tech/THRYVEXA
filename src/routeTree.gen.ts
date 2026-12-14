@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ApiApprovalsRouteImport } from './routes/api/approvals'
 import { Route as ApiBrowserQaRouteImport } from './routes/api/browser-qa'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiConnectorsRouteImport } from './routes/api/connectors'
@@ -20,28 +21,36 @@ import { Route as ApiIdeFilesRouteImport } from './routes/api/ide-files'
 import { Route as ApiIdeStatusRouteImport } from './routes/api/ide-status'
 import { Route as ApiIntegrationsRouteImport } from './routes/api/integrations'
 import { Route as ApiOllamaRouteImport } from './routes/api/ollama'
+import { Route as ApiPluginsRouteImport } from './routes/api/plugins'
 import { Route as ApiProjectsRouteImport } from './routes/api/projects'
 import { Route as ApiProvidersRouteImport } from './routes/api/providers'
 import { Route as ApiRunnerRouteImport } from './routes/api/runner'
 import { Route as ApiSettingsRouteImport } from './routes/api/settings'
+import { Route as ApiSkillsRouteImport } from './routes/api/skills'
+import { Route as ApiTerminalRouteImport } from './routes/api/terminal'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAgentsCustomRouteImport } from './routes/api/agents/custom'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
+import { Route as ApiDeployEnvRouteImport } from './routes/api/deploy/env'
+import { Route as ApiDeployExecuteRouteImport } from './routes/api/deploy/execute'
 import { Route as ApiDeployReadinessRouteImport } from './routes/api/deploy/readiness'
 import { Route as ApiDesktopWorkspaceRouteImport } from './routes/api/desktop/workspace'
 import { Route as ApiGatewayOpenrouterRouteImport } from './routes/api/gateway/openrouter'
 import { Route as ApiHealthLiveRouteImport } from './routes/api/health/live'
 import { Route as ApiHealthReadyRouteImport } from './routes/api/health/ready'
 import { Route as ApiLoopRunsRouteImport } from './routes/api/loop/runs'
+import { Route as ApiMcpServersRouteImport } from './routes/api/mcp/servers'
 import { Route as ApiMcpToolsRouteImport } from './routes/api/mcp/tools'
 import { Route as ApiOrchestratorRepairRouteImport } from './routes/api/orchestrator/repair'
 import { Route as ApiOrchestratorRunsRouteImport } from './routes/api/orchestrator/runs'
 import { Route as ApiProjectsIdRouteImport } from './routes/api/projects.$id'
 import { Route as ApiSystemStatusRouteImport } from './routes/api/system/status'
+import { Route as ApiAgentsCustomRunRouteImport } from './routes/api/agents/custom.run'
 import { Route as ApiConnectorsGoogleCallbackRouteImport } from './routes/api/connectors.google.callback'
 import { Route as ApiLoopRunsIdRouteImport } from './routes/api/loop/runs.$id'
 import { Route as ApiOrchestratorRunsIdRouteImport } from './routes/api/orchestrator/runs.$id'
+import { Route as ApiPluginsWhatsappWebhookRouteImport } from './routes/api/plugins/whatsapp.webhook'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -51,6 +60,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiApprovalsRoute = ApiApprovalsRouteImport.update({
+  id: '/api/approvals',
+  path: '/api/approvals',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBrowserQaRoute = ApiBrowserQaRouteImport.update({
@@ -98,6 +112,11 @@ const ApiOllamaRoute = ApiOllamaRouteImport.update({
   path: '/api/ollama',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPluginsRoute = ApiPluginsRouteImport.update({
+  id: '/api/plugins',
+  path: '/api/plugins',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiProjectsRoute = ApiProjectsRouteImport.update({
   id: '/api/projects',
   path: '/api/projects',
@@ -118,6 +137,16 @@ const ApiSettingsRoute = ApiSettingsRouteImport.update({
   path: '/api/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiSkillsRoute = ApiSkillsRouteImport.update({
+  id: '/api/skills',
+  path: '/api/skills',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTerminalRoute = ApiTerminalRouteImport.update({
+  id: '/api/terminal',
+  path: '/api/terminal',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiWorkspaceRoute = ApiWorkspaceRouteImport.update({
   id: '/api/workspace',
   path: '/api/workspace',
@@ -136,6 +165,16 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 const ApiContextMemoryRoute = ApiContextMemoryRouteImport.update({
   id: '/api/context/memory',
   path: '/api/context/memory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDeployEnvRoute = ApiDeployEnvRouteImport.update({
+  id: '/api/deploy/env',
+  path: '/api/deploy/env',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiDeployExecuteRoute = ApiDeployExecuteRouteImport.update({
+  id: '/api/deploy/execute',
+  path: '/api/deploy/execute',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiDeployReadinessRoute = ApiDeployReadinessRouteImport.update({
@@ -168,6 +207,11 @@ const ApiLoopRunsRoute = ApiLoopRunsRouteImport.update({
   path: '/api/loop/runs',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiMcpServersRoute = ApiMcpServersRouteImport.update({
+  id: '/api/mcp/servers',
+  path: '/api/mcp/servers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiMcpToolsRoute = ApiMcpToolsRouteImport.update({
   id: '/api/mcp/tools',
   path: '/api/mcp/tools',
@@ -193,6 +237,11 @@ const ApiSystemStatusRoute = ApiSystemStatusRouteImport.update({
   path: '/api/system/status',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAgentsCustomRunRoute = ApiAgentsCustomRunRouteImport.update({
+  id: '/run',
+  path: '/run',
+  getParentRoute: () => ApiAgentsCustomRoute,
+} as any)
 const ApiConnectorsGoogleCallbackRoute =
   ApiConnectorsGoogleCallbackRouteImport.update({
     id: '/google/callback',
@@ -209,10 +258,17 @@ const ApiOrchestratorRunsIdRoute = ApiOrchestratorRunsIdRouteImport.update({
   path: '/$id',
   getParentRoute: () => ApiOrchestratorRunsRoute,
 } as any)
+const ApiPluginsWhatsappWebhookRoute =
+  ApiPluginsWhatsappWebhookRouteImport.update({
+    id: '/whatsapp/webhook',
+    path: '/whatsapp/webhook',
+    getParentRoute: () => ApiPluginsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/approvals': typeof ApiApprovalsRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/connectors': typeof ApiConnectorsRouteWithChildren
@@ -222,32 +278,41 @@ export interface FileRoutesByFullPath {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
+  '/api/plugins': typeof ApiPluginsRouteWithChildren
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/terminal': typeof ApiTerminalRoute
   '/api/workspace': typeof ApiWorkspaceRoute
-  '/api/agents/custom': typeof ApiAgentsCustomRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/env': typeof ApiDeployEnvRoute
+  '/api/deploy/execute': typeof ApiDeployExecuteRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/desktop/workspace': typeof ApiDesktopWorkspaceRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
+  '/api/mcp/servers': typeof ApiMcpServersRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/agents/custom/run': typeof ApiAgentsCustomRunRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
+  '/api/plugins/whatsapp/webhook': typeof ApiPluginsWhatsappWebhookRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/approvals': typeof ApiApprovalsRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/connectors': typeof ApiConnectorsRouteWithChildren
@@ -257,33 +322,42 @@ export interface FileRoutesByTo {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
+  '/api/plugins': typeof ApiPluginsRouteWithChildren
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/terminal': typeof ApiTerminalRoute
   '/api/workspace': typeof ApiWorkspaceRoute
-  '/api/agents/custom': typeof ApiAgentsCustomRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/env': typeof ApiDeployEnvRoute
+  '/api/deploy/execute': typeof ApiDeployExecuteRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/desktop/workspace': typeof ApiDesktopWorkspaceRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
+  '/api/mcp/servers': typeof ApiMcpServersRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/agents/custom/run': typeof ApiAgentsCustomRunRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
+  '/api/plugins/whatsapp/webhook': typeof ApiPluginsWhatsappWebhookRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/approvals': typeof ApiApprovalsRoute
   '/api/browser-qa': typeof ApiBrowserQaRoute
   '/api/chat': typeof ApiChatRoute
   '/api/connectors': typeof ApiConnectorsRouteWithChildren
@@ -293,34 +367,43 @@ export interface FileRoutesById {
   '/api/ide-status': typeof ApiIdeStatusRoute
   '/api/integrations': typeof ApiIntegrationsRoute
   '/api/ollama': typeof ApiOllamaRoute
+  '/api/plugins': typeof ApiPluginsRouteWithChildren
   '/api/projects': typeof ApiProjectsRouteWithChildren
   '/api/providers': typeof ApiProvidersRoute
   '/api/runner': typeof ApiRunnerRoute
   '/api/settings': typeof ApiSettingsRoute
+  '/api/skills': typeof ApiSkillsRoute
+  '/api/terminal': typeof ApiTerminalRoute
   '/api/workspace': typeof ApiWorkspaceRoute
-  '/api/agents/custom': typeof ApiAgentsCustomRoute
+  '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
+  '/api/deploy/env': typeof ApiDeployEnvRoute
+  '/api/deploy/execute': typeof ApiDeployExecuteRoute
   '/api/deploy/readiness': typeof ApiDeployReadinessRoute
   '/api/desktop/workspace': typeof ApiDesktopWorkspaceRoute
   '/api/gateway/openrouter': typeof ApiGatewayOpenrouterRoute
   '/api/health/live': typeof ApiHealthLiveRoute
   '/api/health/ready': typeof ApiHealthReadyRoute
   '/api/loop/runs': typeof ApiLoopRunsRouteWithChildren
+  '/api/mcp/servers': typeof ApiMcpServersRoute
   '/api/mcp/tools': typeof ApiMcpToolsRoute
   '/api/orchestrator/repair': typeof ApiOrchestratorRepairRoute
   '/api/orchestrator/runs': typeof ApiOrchestratorRunsRouteWithChildren
   '/api/projects/$id': typeof ApiProjectsIdRoute
   '/api/system/status': typeof ApiSystemStatusRoute
+  '/api/agents/custom/run': typeof ApiAgentsCustomRunRoute
   '/api/connectors/google/callback': typeof ApiConnectorsGoogleCallbackRoute
   '/api/loop/runs/$id': typeof ApiLoopRunsIdRoute
   '/api/orchestrator/runs/$id': typeof ApiOrchestratorRunsIdRoute
+  '/api/plugins/whatsapp/webhook': typeof ApiPluginsWhatsappWebhookRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/login'
+    | '/api/approvals'
     | '/api/browser-qa'
     | '/api/chat'
     | '/api/connectors'
@@ -330,32 +413,41 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/ollama'
+    | '/api/plugins'
     | '/api/projects'
     | '/api/providers'
     | '/api/runner'
     | '/api/settings'
+    | '/api/skills'
+    | '/api/terminal'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/env'
+    | '/api/deploy/execute'
     | '/api/deploy/readiness'
     | '/api/desktop/workspace'
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
     | '/api/loop/runs'
+    | '/api/mcp/servers'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/agents/custom/run'
     | '/api/connectors/google/callback'
     | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
+    | '/api/plugins/whatsapp/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
+    | '/api/approvals'
     | '/api/browser-qa'
     | '/api/chat'
     | '/api/connectors'
@@ -365,32 +457,41 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/ollama'
+    | '/api/plugins'
     | '/api/projects'
     | '/api/providers'
     | '/api/runner'
     | '/api/settings'
+    | '/api/skills'
+    | '/api/terminal'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/env'
+    | '/api/deploy/execute'
     | '/api/deploy/readiness'
     | '/api/desktop/workspace'
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
     | '/api/loop/runs'
+    | '/api/mcp/servers'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/agents/custom/run'
     | '/api/connectors/google/callback'
     | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
+    | '/api/plugins/whatsapp/webhook'
   id:
     | '__root__'
     | '/'
     | '/login'
+    | '/api/approvals'
     | '/api/browser-qa'
     | '/api/chat'
     | '/api/connectors'
@@ -400,33 +501,42 @@ export interface FileRouteTypes {
     | '/api/ide-status'
     | '/api/integrations'
     | '/api/ollama'
+    | '/api/plugins'
     | '/api/projects'
     | '/api/providers'
     | '/api/runner'
     | '/api/settings'
+    | '/api/skills'
+    | '/api/terminal'
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
     | '/api/context/memory'
+    | '/api/deploy/env'
+    | '/api/deploy/execute'
     | '/api/deploy/readiness'
     | '/api/desktop/workspace'
     | '/api/gateway/openrouter'
     | '/api/health/live'
     | '/api/health/ready'
     | '/api/loop/runs'
+    | '/api/mcp/servers'
     | '/api/mcp/tools'
     | '/api/orchestrator/repair'
     | '/api/orchestrator/runs'
     | '/api/projects/$id'
     | '/api/system/status'
+    | '/api/agents/custom/run'
     | '/api/connectors/google/callback'
     | '/api/loop/runs/$id'
     | '/api/orchestrator/runs/$id'
+    | '/api/plugins/whatsapp/webhook'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  ApiApprovalsRoute: typeof ApiApprovalsRoute
   ApiBrowserQaRoute: typeof ApiBrowserQaRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiConnectorsRoute: typeof ApiConnectorsRouteWithChildren
@@ -436,18 +546,24 @@ export interface RootRouteChildren {
   ApiIdeStatusRoute: typeof ApiIdeStatusRoute
   ApiIntegrationsRoute: typeof ApiIntegrationsRoute
   ApiOllamaRoute: typeof ApiOllamaRoute
+  ApiPluginsRoute: typeof ApiPluginsRouteWithChildren
   ApiProjectsRoute: typeof ApiProjectsRouteWithChildren
   ApiProvidersRoute: typeof ApiProvidersRoute
   ApiRunnerRoute: typeof ApiRunnerRoute
   ApiSettingsRoute: typeof ApiSettingsRoute
+  ApiSkillsRoute: typeof ApiSkillsRoute
+  ApiTerminalRoute: typeof ApiTerminalRoute
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
-  ApiAgentsCustomRoute: typeof ApiAgentsCustomRoute
+  ApiAgentsCustomRoute: typeof ApiAgentsCustomRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiContextMemoryRoute: typeof ApiContextMemoryRoute
+  ApiDeployEnvRoute: typeof ApiDeployEnvRoute
+  ApiDeployExecuteRoute: typeof ApiDeployExecuteRoute
   ApiDeployReadinessRoute: typeof ApiDeployReadinessRoute
   ApiDesktopWorkspaceRoute: typeof ApiDesktopWorkspaceRoute
   ApiGatewayOpenrouterRoute: typeof ApiGatewayOpenrouterRoute
   ApiLoopRunsRoute: typeof ApiLoopRunsRouteWithChildren
+  ApiMcpServersRoute: typeof ApiMcpServersRoute
   ApiMcpToolsRoute: typeof ApiMcpToolsRoute
   ApiOrchestratorRepairRoute: typeof ApiOrchestratorRepairRoute
   ApiOrchestratorRunsRoute: typeof ApiOrchestratorRunsRouteWithChildren
@@ -468,6 +584,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/approvals': {
+      id: '/api/approvals'
+      path: '/api/approvals'
+      fullPath: '/api/approvals'
+      preLoaderRoute: typeof ApiApprovalsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/browser-qa': {
@@ -533,6 +656,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiOllamaRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/plugins': {
+      id: '/api/plugins'
+      path: '/api/plugins'
+      fullPath: '/api/plugins'
+      preLoaderRoute: typeof ApiPluginsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/projects': {
       id: '/api/projects'
       path: '/api/projects'
@@ -561,6 +691,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/skills': {
+      id: '/api/skills'
+      path: '/api/skills'
+      fullPath: '/api/skills'
+      preLoaderRoute: typeof ApiSkillsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/terminal': {
+      id: '/api/terminal'
+      path: '/api/terminal'
+      fullPath: '/api/terminal'
+      preLoaderRoute: typeof ApiTerminalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/workspace': {
       id: '/api/workspace'
       path: '/api/workspace'
@@ -587,6 +731,20 @@ declare module '@tanstack/react-router' {
       path: '/api/context/memory'
       fullPath: '/api/context/memory'
       preLoaderRoute: typeof ApiContextMemoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/deploy/env': {
+      id: '/api/deploy/env'
+      path: '/api/deploy/env'
+      fullPath: '/api/deploy/env'
+      preLoaderRoute: typeof ApiDeployEnvRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/deploy/execute': {
+      id: '/api/deploy/execute'
+      path: '/api/deploy/execute'
+      fullPath: '/api/deploy/execute'
+      preLoaderRoute: typeof ApiDeployExecuteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/deploy/readiness': {
@@ -631,6 +789,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiLoopRunsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/mcp/servers': {
+      id: '/api/mcp/servers'
+      path: '/api/mcp/servers'
+      fullPath: '/api/mcp/servers'
+      preLoaderRoute: typeof ApiMcpServersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/mcp/tools': {
       id: '/api/mcp/tools'
       path: '/api/mcp/tools'
@@ -666,6 +831,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSystemStatusRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/agents/custom/run': {
+      id: '/api/agents/custom/run'
+      path: '/run'
+      fullPath: '/api/agents/custom/run'
+      preLoaderRoute: typeof ApiAgentsCustomRunRouteImport
+      parentRoute: typeof ApiAgentsCustomRoute
+    }
     '/api/connectors/google/callback': {
       id: '/api/connectors/google/callback'
       path: '/google/callback'
@@ -686,6 +858,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/orchestrator/runs/$id'
       preLoaderRoute: typeof ApiOrchestratorRunsIdRouteImport
       parentRoute: typeof ApiOrchestratorRunsRoute
+    }
+    '/api/plugins/whatsapp/webhook': {
+      id: '/api/plugins/whatsapp/webhook'
+      path: '/whatsapp/webhook'
+      fullPath: '/api/plugins/whatsapp/webhook'
+      preLoaderRoute: typeof ApiPluginsWhatsappWebhookRouteImport
+      parentRoute: typeof ApiPluginsRoute
     }
   }
 }
@@ -716,6 +895,18 @@ const ApiHealthRouteWithChildren = ApiHealthRoute._addFileChildren(
   ApiHealthRouteChildren,
 )
 
+interface ApiPluginsRouteChildren {
+  ApiPluginsWhatsappWebhookRoute: typeof ApiPluginsWhatsappWebhookRoute
+}
+
+const ApiPluginsRouteChildren: ApiPluginsRouteChildren = {
+  ApiPluginsWhatsappWebhookRoute: ApiPluginsWhatsappWebhookRoute,
+}
+
+const ApiPluginsRouteWithChildren = ApiPluginsRoute._addFileChildren(
+  ApiPluginsRouteChildren,
+)
+
 interface ApiProjectsRouteChildren {
   ApiProjectsIdRoute: typeof ApiProjectsIdRoute
 }
@@ -726,6 +917,18 @@ const ApiProjectsRouteChildren: ApiProjectsRouteChildren = {
 
 const ApiProjectsRouteWithChildren = ApiProjectsRoute._addFileChildren(
   ApiProjectsRouteChildren,
+)
+
+interface ApiAgentsCustomRouteChildren {
+  ApiAgentsCustomRunRoute: typeof ApiAgentsCustomRunRoute
+}
+
+const ApiAgentsCustomRouteChildren: ApiAgentsCustomRouteChildren = {
+  ApiAgentsCustomRunRoute: ApiAgentsCustomRunRoute,
+}
+
+const ApiAgentsCustomRouteWithChildren = ApiAgentsCustomRoute._addFileChildren(
+  ApiAgentsCustomRouteChildren,
 )
 
 interface ApiLoopRunsRouteChildren {
@@ -754,6 +957,7 @@ const ApiOrchestratorRunsRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  ApiApprovalsRoute: ApiApprovalsRoute,
   ApiBrowserQaRoute: ApiBrowserQaRoute,
   ApiChatRoute: ApiChatRoute,
   ApiConnectorsRoute: ApiConnectorsRouteWithChildren,
@@ -763,18 +967,24 @@ const rootRouteChildren: RootRouteChildren = {
   ApiIdeStatusRoute: ApiIdeStatusRoute,
   ApiIntegrationsRoute: ApiIntegrationsRoute,
   ApiOllamaRoute: ApiOllamaRoute,
+  ApiPluginsRoute: ApiPluginsRouteWithChildren,
   ApiProjectsRoute: ApiProjectsRouteWithChildren,
   ApiProvidersRoute: ApiProvidersRoute,
   ApiRunnerRoute: ApiRunnerRoute,
   ApiSettingsRoute: ApiSettingsRoute,
+  ApiSkillsRoute: ApiSkillsRoute,
+  ApiTerminalRoute: ApiTerminalRoute,
   ApiWorkspaceRoute: ApiWorkspaceRoute,
-  ApiAgentsCustomRoute: ApiAgentsCustomRoute,
+  ApiAgentsCustomRoute: ApiAgentsCustomRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiContextMemoryRoute: ApiContextMemoryRoute,
+  ApiDeployEnvRoute: ApiDeployEnvRoute,
+  ApiDeployExecuteRoute: ApiDeployExecuteRoute,
   ApiDeployReadinessRoute: ApiDeployReadinessRoute,
   ApiDesktopWorkspaceRoute: ApiDesktopWorkspaceRoute,
   ApiGatewayOpenrouterRoute: ApiGatewayOpenrouterRoute,
   ApiLoopRunsRoute: ApiLoopRunsRouteWithChildren,
+  ApiMcpServersRoute: ApiMcpServersRoute,
   ApiMcpToolsRoute: ApiMcpToolsRoute,
   ApiOrchestratorRepairRoute: ApiOrchestratorRepairRoute,
   ApiOrchestratorRunsRoute: ApiOrchestratorRunsRouteWithChildren,

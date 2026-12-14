@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
 import { GROK_PROVIDERS, authClient, signIn } from "@/lib/auth/client";
+import { DIRECT_OAUTH_PROVIDERS, type DirectOAuthProviderId } from "@/lib/auth/providers";
 import { ThryvexaLogo } from "@/components/Logo";
 import { cn } from "@/lib/utils";
 
@@ -11,6 +12,46 @@ export function WorkspaceAuthGate({ onAuthenticated }: { onAuthenticated?: () =>
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [directProviders, setDirectProviders] = useState<{ google: boolean; github: boolean }>({
+    google: false,
+    github: false,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { authProviders?: { google?: boolean; github?: boolean } } | null) => {
+        if (!active || !data?.authProviders) return;
+        setDirectProviders({
+          google: Boolean(data.authProviders.google),
+          github: Boolean(data.authProviders.github),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const enabledDirectProviders = DIRECT_OAUTH_PROVIDERS.filter(
+    (item) => directProviders[item.provider],
+  );
+
+  const handleDirectSocial = async (provider: DirectOAuthProviderId) => {
+    setError(null);
+    try {
+      const res = await authClient.signIn.social({
+        provider,
+        callbackURL: "/",
+      });
+      if (res?.error) {
+        setError(res.error.message ?? `Failed to sign in with ${provider}.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to sign in with ${provider}.`);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -161,6 +202,22 @@ export function WorkspaceAuthGate({ onAuthenticated }: { onAuthenticated?: () =>
         </form>
 
         <div className="space-y-2 border-t border-line pt-3">
+          {enabledDirectProviders.length > 0 ? (
+            <div className={cn("grid gap-2", enabledDirectProviders.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+              {enabledDirectProviders.map((p) => (
+                <button
+                  key={p.provider}
+                  type="button"
+                  onClick={() => void handleDirectSocial(p.provider)}
+                  className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-line bg-void px-3 text-xs font-medium text-ink hover:bg-raised"
+                >
+                  <Lock className="size-3" />
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
+
           <div className="grid grid-cols-2 gap-2">
             {GROK_PROVIDERS.map((p) => (
               <button

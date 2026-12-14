@@ -1,22 +1,32 @@
 const SECRET_PATTERNS: Array<{ pattern: RegExp; replacement: string }> = [
-  // OpenRouter, OpenAI, Anthropic, Groq, GitHub, Google API keys, Datadog/Stripe-like keys
+  // Encrypted vault envelopes (v1 / v2 AES-256-GCM payloads)
+  { pattern: /\bv1:[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, replacement: "[REDACTED_VAULT_V1]" },
+  { pattern: /\bv2:[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, replacement: "[REDACTED_VAULT_V2]" },
+  // OpenRouter, OpenAI, Anthropic, Groq, xAI, Fireworks, Together, Perplexity, GitHub, Google, Slack, Meta/WhatsApp, AWS keys
   { pattern: /\bsk-or-v1-[A-Za-z0-9]{16,}\b/g, replacement: "[REDACTED_OPENROUTER_KEY]" },
   { pattern: /\bsk-ant-[A-Za-z0-9_-]{16,}\b/g, replacement: "[REDACTED_ANTHROPIC_KEY]" },
   { pattern: /\bsk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}\b/g, replacement: "[REDACTED_API_KEY]" },
   { pattern: /\bgsk_[A-Za-z0-9_-]{20,}\b/g, replacement: "[REDACTED_GROQ_KEY]" },
+  { pattern: /\bxai-[A-Za-z0-9_-]{16,}\b/g, replacement: "[REDACTED_XAI_KEY]" },
+  { pattern: /\bfw_[A-Za-z0-9_-]{16,}\b/g, replacement: "[REDACTED_FIREWORKS_KEY]" },
+  { pattern: /\btgp_v1_[A-Za-z0-9_-]{16,}\b/g, replacement: "[REDACTED_TOGETHER_KEY]" },
+  { pattern: /\bpplx-[A-Za-z0-9_-]{16,}\b/g, replacement: "[REDACTED_PERPLEXITY_KEY]" },
   { pattern: /\bAIza[0-9A-Za-z_-]{20,}\b/g, replacement: "[REDACTED_GOOGLE_KEY]" },
   { pattern: /\bAQ\.[A-Za-z0-9_-]{20,}\b/g, replacement: "[REDACTED_GEMINI_TOKEN]" },
   { pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/g, replacement: "[REDACTED_GITHUB_TOKEN]" },
   { pattern: /\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, replacement: "[REDACTED_GITHUB_PAT]" },
+  { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}\b/g, replacement: "[REDACTED_SLACK_TOKEN]" },
+  { pattern: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]{12,}/gi, replacement: "https://hooks.slack.com/services/[REDACTED_SLACK_WEBHOOK]" },
+  { pattern: /\bEAA[A-Za-z0-9]{20,}\b/g, replacement: "[REDACTED_META_TOKEN]" },
   { pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, replacement: "[REDACTED_AWS_KEY]" },
-  // Bearer headers & Postgres connection strings with embedded passwords
+  // Bearer headers & connection strings (Postgres, SMTP, IMAP, Redis, Mongo) with embedded passwords
   { pattern: /(Authorization:\s*Bearer\s+)[^\s"'`]+/gi, replacement: "$1[REDACTED_TOKEN]" },
   { pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{16,}\b/gi, replacement: "Bearer [REDACTED_TOKEN]" },
-  { pattern: /(postgres(?:ql)?:\/\/[^:\s/]+:)[^@\s]+(@)/gi, replacement: "$1[REDACTED_PASSWORD]$2" },
-  // Generic JSON / env secret fields
+  { pattern: /((?:postgres(?:ql)?|smtps?|imaps?|rediss?|mongodb(?:\+srv)?):\/\/[^:\s/]+:)[^@\s]+(@)/gi, replacement: "$1[REDACTED_PASSWORD]$2" },
+  // Generic JSON / env / protocol secret fields
   {
     pattern:
-      /((?:api[_-]?key|secret|token|password|access[_-]?token|refresh[_-]?token|service[_-]?role)\s*[:=]\s*["']?)([A-Za-z0-9._~+/-]{12,})(["']?)/gi,
+      /((?:api[_-]?key|secret|token|password|app[_-]?password|smtp[_-]?pass(?:word)?|imap[_-]?pass(?:word)?|access[_-]?token|refresh[_-]?token|auth[_-]?token|verify[_-]?token|webhook[_-]?secret|signing[_-]?secret|client[_-]?secret|bot[_-]?token|service[_-]?role)\s*[:=]\s*["']?)([A-Za-z0-9._~+/-]{8,})(["']?)/gi,
     replacement: "$1[REDACTED]$3",
   },
 ];
@@ -35,7 +45,7 @@ export function redactSecrets(input: string): string {
 }
 
 const SENSITIVE_KEY_RE =
-  /^(?:.*(?:api[_-]?key|secret|token|password|credential|private[_-]?key|authorization).*)$/i;
+  /^(?:.*(?:api[_-]?key|secret|token|password|app[_-]?password|smtp[_-]?pass|imap[_-]?pass|credential|private[_-]?key|authorization|encrypted[_-]?(?:secret|secrets|headers|env|value)).*)$/i;
 
 /**
  * Recursively clones and redacts secret strings inside structured log metadata.

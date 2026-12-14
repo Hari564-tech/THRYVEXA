@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, KeyRound, Lock, ShieldCheck, UserPlus } from "lucide-react";
 import { GROK_PROVIDERS, authClient, authEnabled, signIn } from "@/lib/auth/client";
+import { DIRECT_OAUTH_PROVIDERS, type DirectOAuthProviderId } from "@/lib/auth/providers";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { LogoGlyph } from "@/components/Logo";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,46 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [directProviders, setDirectProviders] = useState<{ google: boolean; github: boolean }>({
+    google: false,
+    github: false,
+  });
+
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/health")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { authProviders?: { google?: boolean; github?: boolean } } | null) => {
+        if (!active || !data?.authProviders) return;
+        setDirectProviders({
+          google: Boolean(data.authProviders.google),
+          github: Boolean(data.authProviders.github),
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const enabledDirectProviders = DIRECT_OAUTH_PROVIDERS.filter(
+    (item) => directProviders[item.provider],
+  );
+
+  const handleDirectSocial = async (provider: DirectOAuthProviderId) => {
+    setError(null);
+    try {
+      const res = await authClient.signIn.social({
+        provider,
+        callbackURL: "/",
+      });
+      if (res?.error) {
+        setError(res.error.message ?? `Failed to sign in with ${provider}.`);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `Failed to sign in with ${provider}.`);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -106,7 +147,7 @@ function LoginPage() {
               to="/"
               className="inline-flex h-9 w-full items-center justify-center rounded-lg bg-accent px-4 text-xs font-medium text-accent-fg hover:opacity-90"
             >
-              Return to NEXUS IDE Workspace
+              Return to THRYVEXA Workspace
             </Link>
           </div>
         ) : (
@@ -205,10 +246,35 @@ function LoginPage() {
                     ? "Creating account..."
                     : "Signing in..."
                   : mode === "signup"
-                    ? "Create NEXUS Account"
+                    ? "Create THRYVEXA Account"
                     : "Sign In"}
               </button>
             </form>
+
+            {enabledDirectProviders.length > 0 ? (
+              <div className="space-y-2 pt-1">
+                <div className="relative py-1">
+                  <div className="absolute inset-0 flex items-center" aria-hidden>
+                    <span className="w-full border-t border-line" />
+                  </div>
+                  <div className="relative flex justify-center text-[10px] tracking-wider text-dim uppercase">
+                    <span className="bg-panel px-2">Direct OAuth Sign-In</span>
+                  </div>
+                </div>
+                <div className={cn("grid gap-2", enabledDirectProviders.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
+                  {enabledDirectProviders.map((p) => (
+                    <button
+                      key={p.provider}
+                      type="button"
+                      onClick={() => void handleDirectSocial(p.provider)}
+                      className="inline-flex h-9 items-center justify-center rounded-lg border border-line bg-void px-3 text-xs font-medium text-ink hover:bg-raised"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className="relative py-1">
               <div className="absolute inset-0 flex items-center" aria-hidden>
