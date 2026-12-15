@@ -1,5 +1,16 @@
 import { z } from "zod";
-import { RoutingModeSchema } from "../model-gateway/types.ts";
+import { RoutingModeSchema, type RoutingMode } from "../model-gateway/types.ts";
+import {
+  AgentCapabilityPermissionsSchema,
+  DEFAULT_AGENT_CAPABILITY_PERMISSIONS,
+  type AgentCapabilityPermissions,
+} from "../shared/contracts.ts";
+
+export {
+  AgentCapabilityPermissionsSchema,
+  DEFAULT_AGENT_CAPABILITY_PERMISSIONS,
+  type AgentCapabilityPermissions,
+};
 
 export const SPECIALIZED_AGENT_IDS = [
   "supervisor",
@@ -100,7 +111,54 @@ export const AgentDefinitionSchema = z.object({
     backoffMs: z.number().int().min(250).max(15_000),
   }),
   failurePolicy: AgentFailurePolicySchema,
+  /** @deprecated Legacy UI compatibility field; will be removed in M6. */
   legacyBotId: z.string().optional(),
 });
 
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;
+
+export interface CustomAgentToolPermissionRecord {
+  toolName: string;
+  allowed: boolean;
+  requiresApproval: boolean;
+}
+
+export interface CustomAgentVersionRecord {
+  id: string;
+  agentId: string;
+  version: number;
+  systemPrompt: string;
+  routingMode: RoutingMode;
+  modelId: string | null;
+  memoryScopes: string[];
+  temperature: number;
+  maxTokens: number;
+  agentsRules: string;
+  skillSlugs: string[];
+  mcpServerIds: string[];
+  createdAt: string;
+}
+
+export interface CustomAgentRecord {
+  id: string;
+  ownerId: string;
+  slug: string;
+  name: string;
+  role: string;
+  description: string;
+  enabled: boolean;
+  activeVersion: number;
+  systemPrompt: string;
+  routingMode: RoutingMode;
+  modelId: string | null;
+  memoryScopes: string[];
+  agentsRules: string;
+  skillSlugs: string[];
+  mcpServerIds: string[];
+  capabilityPermissions: AgentCapabilityPermissions;
+  temperature: number;
+  maxTokens: number;
+  toolPermissions: CustomAgentToolPermissionRecord[];
+  createdAt: string;
+  updatedAt: string;
+}

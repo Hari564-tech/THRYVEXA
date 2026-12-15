@@ -136,7 +136,7 @@ test("scheduleReadyTasks enforces dependency order, file write locks, and budget
 });
 
 test("model gateway router respects capabilities, routing modes, and cost calculation", () => {
-  const providers = new Set<"openrouter" | "groq" | "gemini" | "local">(["openrouter", "groq", "local"]);
+  const providers = new Set<"openrouter" | "groq" | "gemini" | "ollama">(["openrouter", "groq", "ollama"]);
 
   const budgetRoute = selectModelRoute({
     mode: "budget",

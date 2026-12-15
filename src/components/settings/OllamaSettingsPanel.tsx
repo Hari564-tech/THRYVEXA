@@ -1,19 +1,22 @@
 import { useEffect, useState } from "react";
 import {
+  Activity,
   CheckCircle2,
   Cpu,
   Download,
   RefreshCw,
   Save,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { usePreferencesStore } from "@/lib/preferences-store";
 import { MODELS } from "@/lib/models";
+import { usePreferencesStore } from "@/lib/preferences-store";
 import { cn } from "@/lib/utils";
 import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
-import type { ProviderModelInfo } from "@/modules/model-gateway/provider";
+import type { OllamaRunningModelInfo, ProviderModelInfo } from "@/modules/model-gateway/provider";
+import type { FallbackPolicy } from "@/modules/model-gateway/types";
 
 function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return "Cloud / Manifest";
@@ -36,9 +39,13 @@ export function OllamaSettingsPanel() {
     error?: string;
   } | null>(null);
   const [models, setModels] = useState<ProviderModelInfo[]>([]);
+  const [runningModels, setRunningModels] = useState<OllamaRunningModelInfo[]>([]);
   const [pullName, setPullName] = useState("nomic-embed-text");
   const [pulling, setPulling] = useState(false);
+  const [deletingModel, setDeletingModel] = useState<string | null>(null);
   const [pullProgress, setPullProgress] = useState<{ status: string; percent?: number } | null>(null);
+
+  const fallbackPolicy: FallbackPolicy = prefs.fallbackPolicy ?? "auto";
 
   useEffect(() => {
     setBaseUrlInput(prefs.ollamaBaseUrl || "http://127.0.0.1:11434");
@@ -66,11 +73,13 @@ export function OllamaSettingsPanel() {
         version?: string;
         latencyMs?: number;
         models?: ProviderModelInfo[];
+        runningModels?: OllamaRunningModelInfo[];
         error?: string;
       };
       if (!res.ok || !data.ok) {
         setConnStatus({ ok: false, latencyMs: data.latencyMs, error: data.error || "Connection failed" });
         setModels([]);
+        setRunningModels([]);
         toast.error(data.error || "Ollama unreachable");
         return;
       }
@@ -80,6 +89,7 @@ export function OllamaSettingsPanel() {
         latencyMs: data.latencyMs,
       });
       setModels(Array.isArray(data.models) ? data.models : []);
+      setRunningModels(Array.isArray(data.runningModels) ? data.runningModels : []);
       toast.success(`Ollama connected (${data.version ?? "ok"}, ${data.latencyMs ?? 0}ms)`);
     } catch {
       setConnStatus({ ok: false, error: "Ollama not running or network error." });
@@ -157,6 +167,30 @@ export function OllamaSettingsPanel() {
     }
   };
 
+  const handleDeleteModel = async (modelName: string) => {
+    if (!modelName || deletingModel) return;
+    setDeletingModel(modelName);
+    try {
+      const cleanUrl = baseUrlInput.trim() || "http://127.0.0.1:11434";
+      const res = await fetch(
+        `/api/ollama?model=${encodeURIComponent(modelName)}&baseUrl=${encodeURIComponent(cleanUrl)}`,
+        { method: "DELETE" },
+      );
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        toast.error(data.error || `Failed to delete ${modelName}`);
+        return;
+      }
+      toast.success(`Deleted local model ${modelName}`);
+      if (prefs.ollamaDefaultModel === `ollama:${modelName}` || prefs.ollamaDefaultModel === modelName) {
+        await updatePreferences({ ollamaDefaultModel: "" });
+      }
+      await testConnection(false);
+    } finally {
+      setDeletingModel(null);
+    }
+  };
+
   const allAvailableOptions = [
     ...models.map((m) => ({ id: `ollama:${m.name}`, label: `Ollama · ${m.name}` })),
     ...MODELS.map((m) => ({ id: m.id, label: `${m.name} (${m.vendor})` })),
@@ -167,7 +201,8 @@ export function OllamaSettingsPanel() {
       <div>
         <h3 className="text-sm font-semibold text-ink">Models & Local Ollama Engine</h3>
         <p className="mt-1 max-w-2xl text-xs text-mist">
-          Configure local Ollama endpoint (proxied securely via backend), inspect installed model capabilities, pull models live, tune context/concurrency budgets, and assign per-agent overrides.
+          Configure local Ollama endpoint (proxied securely via backend), inspect VRAM-loaded and installed models,
+          pull or delete local weights, set hybrid fallback policy, and assign per-role agent overrides.
         </p>
       </div>
 
@@ -214,6 +249,45 @@ export function OllamaSettingsPanel() {
         ) : null}
       </div>
 
+      {/* Running Models in VRAM (/api/ps) */}
+      <div className="space-y-2 rounded-2xl border border-line bg-void p-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-xs font-medium text-ink">
+            <Activity className="size-4 text-accent" />
+            <span>Running Models in Memory / VRAM ({runningModels.length})</span>
+          </div>
+          <span className="text-[11px] text-dim">Detected via /api/ps</span>
+        </div>
+        {runningModels.length === 0 ? (
+          <p className="text-xs text-dim">No Ollama models currently resident in VRAM/RAM.</p>
+        ) : (
+          <div className="space-y-1.5">
+            {runningModels.map((rm) => (
+              <div
+                key={rm.name}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-ok/30 bg-panel px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-mono font-medium text-ink">{rm.name}</div>
+                  <div className="mt-0.5 flex flex-wrap gap-2 text-[10px] text-mist">
+                    <span>Total {formatBytes(rm.sizeBytes)}</span>
+                    <span className="text-ok">VRAM {formatBytes(rm.sizeVramBytes)}</span>
+                    {rm.parameterSize ? <span>{rm.parameterSize}</span> : null}
+                    {rm.quantization ? <span>{rm.quantization}</span> : null}
+                    {rm.contextLength ? <span>ctx {rm.contextLength}</span> : null}
+                  </div>
+                </div>
+                {rm.expiresAt ? (
+                  <span className="font-mono text-[10px] text-dim">
+                    until {new Date(rm.expiresAt).toLocaleTimeString()}
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
       {/* Pull Model */}
       <div className="space-y-2.5 rounded-2xl border border-line bg-void p-4">
         <div className="text-xs font-medium text-ink">Pull Ollama Model</div>
@@ -257,6 +331,7 @@ export function OllamaSettingsPanel() {
           <div className="space-y-1.5">
             {models.map((m) => {
               const selected = prefs.ollamaDefaultModel === `ollama:${m.name}` || prefs.ollamaDefaultModel === m.name;
+              const isDeleting = deletingModel === m.name;
               return (
                 <div
                   key={m.name}
@@ -272,13 +347,25 @@ export function OllamaSettingsPanel() {
                       {m.capabilities.embedding ? <span className="text-violet">embed</span> : null}
                     </div>
                   </div>
-                  <Button
-                    variant={selected ? "primary" : "subtle"}
-                    size="sm"
-                    onClick={() => void updatePreferences({ ollamaDefaultModel: `ollama:${m.name}` })}
-                  >
-                    {selected ? "Default" : "Use Default"}
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant={selected ? "primary" : "subtle"}
+                      size="sm"
+                      onClick={() => void updatePreferences({ ollamaDefaultModel: `ollama:${m.name}` })}
+                    >
+                      {selected ? "Default" : "Use Default"}
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={isDeleting}
+                      onClick={() => void handleDeleteModel(m.name)}
+                      aria-label={`Delete model ${m.name}`}
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-mist hover:border-danger/40 hover:text-danger disabled:opacity-40"
+                    >
+                      <Trash2 className="size-3" />
+                      {isDeleting ? "Deleting…" : "Delete"}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -289,10 +376,23 @@ export function OllamaSettingsPanel() {
       {/* Parameters & Fallback */}
       <div className="space-y-3 rounded-2xl border border-line bg-void p-4">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-ink">Runtime & Stagnation Escalation Parameters</span>
+          <span className="text-xs font-medium text-ink">Runtime & Hybrid Fallback Parameters</span>
           {saving ? <span className="inline-flex items-center gap-1 text-[11px] text-accent"><Save className="size-3" /> Saving…</span> : null}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs text-mist">
+            Fallback Policy
+            <select
+              value={fallbackPolicy}
+              onChange={(e) => void updatePreferences({ fallbackPolicy: e.target.value as FallbackPolicy })}
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-panel px-2.5 text-xs text-ink"
+            >
+              <option value="auto">Auto (Cloud + Local Ollama Fallback)</option>
+              <option value="hybrid">Hybrid (Cloud & Local Failover)</option>
+              <option value="local_only">Local Only (Enforce Ollama)</option>
+              <option value="cloud_only">Cloud Only (Disable Ollama Fallback)</option>
+            </select>
+          </label>
           <label className="block text-xs text-mist">
             Default Model
             <select
@@ -394,7 +494,7 @@ export function OllamaSettingsPanel() {
               className="mt-1 h-9 w-full rounded-lg border border-line bg-panel px-2.5 font-mono text-xs text-ink"
             />
           </label>
-          <label className="block text-xs text-mist">
+          <label className="block text-xs text-mist sm:col-span-2">
             Max Parallel Agents ({prefs.maxConcurrentAgents})
             <input
               type="range"

@@ -111,8 +111,8 @@ export async function getSystemInfrastructureStatus(options: {
     cohereKey: process.env.COHERE_API_KEY,
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL,
   });
-  const activeCloud = [...providers].some((p) => p !== "local" && p !== "ollama");
-  const activeProvidersList = [...providers].filter((p) => p !== "local");
+  const activeCloud = [...providers].some((p) => p !== "ollama");
+  const activeProvidersList = [...providers];
   services.push({
     id: "model-gateway",
     name: "THRYVEXA Model Gateway & BYOK Router",

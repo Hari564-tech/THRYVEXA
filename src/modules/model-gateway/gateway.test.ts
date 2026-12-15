@@ -95,7 +95,8 @@ test("executeGatewayCompletion retries transient 503 and falls back across provi
 
 test("gateway honors explicit smart model selection, excludes local stub, and avoids OpenRouter on ollama slugs", async () => {
   const configured = configuredProvidersFromKeys({});
-  assert.equal(configured.has("local"), false);
+  assert.equal((configured as Set<string>).has("local"), false);
+  assert.equal(configured.has("ollama"), false);
   assert.equal(configured.size, 0);
 
   const budgetNoKeys = selectModelRoute({

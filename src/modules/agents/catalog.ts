@@ -1,4 +1,3 @@
-import type { BotId } from "../../lib/bots.ts";
 import type { AgentDefinition, SpecializedAgentId } from "./types.ts";
 
 export const BASE_AGENT_SECURITY_PREAMBLE = [
@@ -33,7 +32,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 180_000,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
     failurePolicy: "require_human_approval",
-    legacyBotId: "core",
   },
   {
     id: "planner",
@@ -55,7 +53,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 90_000,
     retryPolicy: { maxRetries: 2, backoffMs: 800 },
     failurePolicy: "retry_then_fallback_model",
-    legacyBotId: "kite",
   },
   {
     id: "architect",
@@ -98,7 +95,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 120_000,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
     failurePolicy: "retry_then_fallback_model",
-    legacyBotId: "veda",
   },
   {
     id: "ui-ux",
@@ -120,7 +116,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 120_000,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
     failurePolicy: "retry_then_fallback_model",
-    legacyBotId: "muse",
   },
   {
     id: "frontend",
@@ -142,7 +137,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 180_000,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
     failurePolicy: "escalate_to_supervisor",
-    legacyBotId: "forge",
   },
   {
     id: "backend",
@@ -164,7 +158,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 180_000,
     retryPolicy: { maxRetries: 2, backoffMs: 1000 },
     failurePolicy: "escalate_to_supervisor",
-    legacyBotId: "anvil",
   },
   {
     id: "database",
@@ -270,7 +263,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 120_000,
     retryPolicy: { maxRetries: 1, backoffMs: 800 },
     failurePolicy: "block_release",
-    legacyBotId: "sentinel",
   },
   {
     id: "code-review",
@@ -313,7 +305,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 180_000,
     retryPolicy: { maxRetries: 1, backoffMs: 1000 },
     failurePolicy: "require_human_approval",
-    legacyBotId: "relay",
   },
   {
     id: "documentation",
@@ -335,11 +326,11 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
     timeoutMs: 90_000,
     retryPolicy: { maxRetries: 1, backoffMs: 500 },
     failurePolicy: "retry_then_fallback_model",
-    legacyBotId: "scribe",
   },
 ];
 
-export const LEGACY_BOT_TO_AGENT: Record<BotId, SpecializedAgentId> = {
+/** @deprecated Legacy CrewBot ID compatibility mapping; will be removed in M7. */
+export const LEGACY_BOT_TO_AGENT: Record<string, SpecializedAgentId> = {
   core: "supervisor",
   veda: "researcher",
   forge: "frontend",
@@ -356,6 +347,7 @@ export function findSpecializedAgent(id: SpecializedAgentId): AgentDefinition {
   return SPECIALIZED_AGENTS.find((a) => a.id === id) ?? SPECIALIZED_AGENTS[0];
 }
 
-export function legacyBotToAgent(botId: BotId): AgentDefinition {
+/** @deprecated Legacy CrewBot ID compatibility helper; will be removed in M7. */
+export function legacyBotToAgent(botId: string): AgentDefinition {
   return findSpecializedAgent(LEGACY_BOT_TO_AGENT[botId] ?? "supervisor");
 }

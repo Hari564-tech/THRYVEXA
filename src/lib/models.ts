@@ -208,10 +208,12 @@ export function findModel(id: string): ModelOption {
     };
   }
   if (clean.startsWith("custom:")) {
-    const slug = clean.slice("custom:".length) || "custom-model";
+    const rest = clean.slice("custom:".length);
+    const colonIdx = rest.indexOf(":");
+    const slug = colonIdx > 0 ? rest.slice(colonIdx + 1) : rest;
     return {
       id: clean,
-      name: slug,
+      name: slug || "Custom Model",
       vendor: "Custom OpenAI-Compatible",
       providerId: "custom",
       blurb: "Custom OpenAI-compatible model endpoint",

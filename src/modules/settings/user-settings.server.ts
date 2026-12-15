@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { RoutingModeSchema, type RoutingMode } from "../model-gateway/types.ts";
+import {
+  FallbackPolicySchema,
+  RoutingModeSchema,
+  type FallbackPolicy,
+  type RoutingMode,
+} from "../model-gateway/types.ts";
 import { ensureProjectUserProfile, type SqlClient } from "../projects/projects.server.ts";
 
 export const ThemePreferenceSchema = z.enum(["dark", "light", "system"]);
@@ -49,6 +54,7 @@ export const LayoutAndUiPreferencesSchema = z.object({
   maxConcurrentAgents: z.number().int().min(1).max(6).default(3),
   agentTimeoutMs: z.number().int().min(15000).max(300000).default(120000),
   chatDefaultMode: ChatModeSchema.default("agent"),
+  fallbackPolicy: FallbackPolicySchema.optional(),
   roleModels: RoleModelsSchema,
   temperature: z.number().min(0).max(1.5).default(0.3),
   outputTokenLimit: z.number().int().min(256).max(16384).default(2400),
@@ -74,6 +80,7 @@ export type LayoutAndUiPreferences = z.infer<typeof LayoutAndUiPreferencesSchema
 export const UpdateUserSettingsSchema = z.object({
   defaultRoutingMode: RoutingModeSchema.optional(),
   defaultModelId: z.string().trim().min(1).max(140).optional(),
+  fallbackPolicy: FallbackPolicySchema.optional(),
   dailyTokenQuota: z.number().int().min(1000).max(10_000_000).optional(),
   preferences: LayoutAndUiPreferencesSchema.partial().optional(),
 });
@@ -82,6 +89,7 @@ export interface UserSettingsRecord {
   userId: string;
   defaultRoutingMode: RoutingMode;
   defaultModelId: string;
+  fallbackPolicy: FallbackPolicy;
   dailyTokenQuota: number;
   preferences: LayoutAndUiPreferences;
   updatedAt: string;
@@ -111,7 +119,11 @@ function parsePrefs(raw: unknown): LayoutAndUiPreferences {
     }
   }
   const parsed = LayoutAndUiPreferencesSchema.safeParse(obj && typeof obj === "object" ? obj : {});
-  return parsed.success ? parsed.data : DEFAULT_UI_PREFERENCES;
+  const data = parsed.success ? parsed.data : DEFAULT_UI_PREFERENCES;
+  return {
+    ...data,
+    fallbackPolicy: data.fallbackPolicy ?? "auto",
+  };
 }
 
 export async function getUserSettings(
@@ -146,23 +158,27 @@ export async function getUserSettings(
       [user.id, JSON.stringify(DEFAULT_UI_PREFERENCES)],
     );
     const r = inserted[0];
+    const prefs = parsePrefs(r.layout_preferences);
     return {
       userId: r.user_id,
       defaultRoutingMode: r.default_routing_mode,
       defaultModelId: r.default_model_id,
+      fallbackPolicy: prefs.fallbackPolicy ?? "auto",
       dailyTokenQuota: Number(r.daily_token_quota) || 500_000,
-      preferences: parsePrefs(r.layout_preferences),
+      preferences: prefs,
       updatedAt: iso(r.updated_at),
     };
   }
 
   const r = rows[0];
+  const prefs = parsePrefs(r.layout_preferences);
   return {
     userId: r.user_id,
     defaultRoutingMode: r.default_routing_mode,
     defaultModelId: r.default_model_id,
+    fallbackPolicy: prefs.fallbackPolicy ?? "auto",
     dailyTokenQuota: Number(r.daily_token_quota) || 500_000,
-    preferences: parsePrefs(r.layout_preferences),
+    preferences: prefs,
     updatedAt: iso(r.updated_at),
   };
 }
@@ -176,9 +192,16 @@ export async function updateUserSettings(
   const current = await getUserSettings(user, sqlOverride);
   const sql = await resolveSql(sqlOverride);
 
+  const nextFallbackPolicy: FallbackPolicy =
+    parsed.fallbackPolicy ??
+    parsed.preferences?.fallbackPolicy ??
+    current.fallbackPolicy ??
+    "auto";
+
   const nextPrefs = LayoutAndUiPreferencesSchema.parse({
     ...current.preferences,
     ...(parsed.preferences ?? {}),
+    fallbackPolicy: nextFallbackPolicy,
     roleModels: {
       ...current.preferences.roleModels,
       ...(parsed.preferences?.roleModels ?? {}),
@@ -211,12 +234,14 @@ export async function updateUserSettings(
   );
 
   const r = rows[0];
+  const prefs = parsePrefs(r.layout_preferences);
   return {
     userId: r.user_id,
     defaultRoutingMode: r.default_routing_mode,
     defaultModelId: r.default_model_id,
+    fallbackPolicy: prefs.fallbackPolicy ?? nextFallbackPolicy,
     dailyTokenQuota: Number(r.daily_token_quota) || 500_000,
-    preferences: parsePrefs(r.layout_preferences),
+    preferences: prefs,
     updatedAt: iso(r.updated_at),
   };
 }

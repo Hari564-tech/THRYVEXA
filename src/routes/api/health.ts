@@ -6,7 +6,7 @@ import type { ModelProviderId } from "@/modules/model-gateway/types";
 import { getConfiguredAuthProviders } from "@/modules/system/status.server";
 
 const HEALTH_PROVIDER_META: ReadonlyArray<{
-  id: Exclude<ModelProviderId, "local">;
+  id: ModelProviderId;
   label: string;
   defaultModel: string;
 }> = [

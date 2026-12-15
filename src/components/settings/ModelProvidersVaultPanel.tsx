@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
-import { Check, Cpu, Eye, EyeOff, KeyRound, RefreshCw, Server, Trash2 } from "lucide-react";
+import { Check, Cpu, Eye, EyeOff, KeyRound, Plus, RefreshCw, Server, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useIdeStore } from "@/lib/ide-store";
+import { usePreferencesStore } from "@/lib/preferences-store";
 import { useTYC } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import type { CustomProviderEndpointConfig, FallbackPolicy } from "@/modules/model-gateway/types";
 
 type ProviderItem = {
   id: string;
@@ -21,30 +23,81 @@ type ProviderItem = {
   note: string;
 };
 
+type VaultInfo = {
+  mode: "os-keychain" | "env-secret" | "local-keyfile" | "ephemeral";
+  algorithm: "aes-256-gcm";
+};
+
+const FALLBACK_POLICY_OPTIONS: ReadonlyArray<{
+  value: FallbackPolicy;
+  label: string;
+  description: string;
+}> = [
+  {
+    value: "auto",
+    label: "Auto (Cloud + Local Fallback)",
+    description: "Uses cloud providers first and automatically falls back to healthy local Ollama on failure.",
+  },
+  {
+    value: "hybrid",
+    label: "Hybrid (Resilient Multi-Tier)",
+    description: "Routes per-role across cloud & Ollama with automatic failover in either direction.",
+  },
+  {
+    value: "local_only",
+    label: "Local Only (Ollama Offline)",
+    description: "Strictly enforces local Ollama inference and blocks all external cloud model calls.",
+  },
+  {
+    value: "cloud_only",
+    label: "Cloud Only (No Local Fallback)",
+    description: "Uses cloud providers exclusively and disables automatic Ollama fallback.",
+  },
+];
+
 export function ModelProvidersVaultPanel() {
   const ideStatus = useIdeStore((s) => s.ideStatus);
   const loadStatus = useIdeStore((s) => s.loadStatus);
   const activeModel = useTYC((s) => s.model);
   const setModel = useTYC((s) => s.setModel);
   const openSettingsSection = useTYC((s) => s.openSettingsSection);
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const updatePreferences = usePreferencesStore((s) => s.updatePreferences);
 
   const [providers, setProviders] = useState<ProviderItem[]>([]);
+  const [customEndpoints, setCustomEndpoints] = useState<CustomProviderEndpointConfig[]>([]);
+  const [vaultInfo, setVaultInfo] = useState<VaultInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string>("openrouter");
+  const [selectedCustomId, setSelectedCustomId] = useState<string>("custom");
+  const [customLabelInput, setCustomLabelInput] = useState("");
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [baseUrlInput, setBaseUrlInput] = useState("");
   const [customModelInput, setCustomModelInput] = useState("");
   const [showSecret, setShowSecret] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const fallbackPolicy: FallbackPolicy = prefs.fallbackPolicy ?? "auto";
+
   const fetchProviders = async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/providers");
       if (!res.ok) return;
-      const data = (await res.json()) as { ok?: boolean; providers?: ProviderItem[] };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        providers?: ProviderItem[];
+        customEndpoints?: CustomProviderEndpointConfig[];
+        vaultInfo?: VaultInfo;
+      };
       if (data.ok && Array.isArray(data.providers)) {
         setProviders(data.providers);
+      }
+      if (Array.isArray(data.customEndpoints)) {
+        setCustomEndpoints(data.customEndpoints);
+      }
+      if (data.vaultInfo) {
+        setVaultInfo(data.vaultInfo);
       }
     } finally {
       setLoading(false);
@@ -61,38 +114,66 @@ export function ModelProvidersVaultPanel() {
   const activeCustomModel = activeProvider?.customModel || "";
 
   useEffect(() => {
+    if (selectedId === "custom") {
+      const matched = customEndpoints.find((ep) => ep.id === selectedCustomId);
+      if (matched) {
+        setCustomLabelInput(matched.label);
+        setBaseUrlInput(matched.baseUrl);
+        setCustomModelInput(matched.defaultModel);
+        setApiKeyInput("");
+        return;
+      }
+    }
+    setCustomLabelInput("");
     setBaseUrlInput(activeBaseUrl);
     setCustomModelInput(activeCustomModel);
     setApiKeyInput("");
-  }, [selectedId, activeBaseUrl, activeCustomModel]);
+  }, [selectedId, selectedCustomId, activeBaseUrl, activeCustomModel, customEndpoints]);
 
   const handleSaveProvider = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProvider) return;
     setBusy(true);
     try {
+      const isCustom = activeProvider.id === "custom";
       const res = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "save",
           providerId: activeProvider.id,
+          ...(isCustom
+            ? {
+                customId: selectedCustomId === "__new__" ? undefined : selectedCustomId,
+                label: customLabelInput.trim() || undefined,
+              }
+            : {}),
           apiKey: apiKeyInput.trim(),
           baseUrl: baseUrlInput.trim(),
           customModel: customModelInput.trim(),
           verify: true,
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; detail?: string; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        customId?: string;
+        detail?: string;
+        error?: string;
+      };
       if (!res.ok || !data.ok) {
         toast.error(data.error || "Could not verify provider credentials.");
         return;
       }
       toast.success(data.detail || `Connected ${activeProvider.label}`);
       setApiKeyInput("");
+      if (isCustom && data.customId) {
+        setSelectedCustomId(data.customId);
+      }
       const chosenModel =
-        activeProvider.id === "custom" && customModelInput.trim()
-          ? `custom:${customModelInput.trim()}`
+        isCustom && customModelInput.trim()
+          ? data.customId && data.customId !== "custom"
+            ? `custom:${data.customId}:${customModelInput.trim()}`
+            : `custom:${customModelInput.trim()}`
           : activeProvider.defaultModelId;
       setModel(chosenModel);
       await Promise.all([fetchProviders(), loadStatus()]);
@@ -101,16 +182,19 @@ export function ModelProvidersVaultPanel() {
     }
   };
 
-  const handleRemoveProvider = async (providerId: string) => {
+  const handleRemoveProvider = async (providerId: string, customId?: string) => {
     setBusy(true);
     try {
       const res = await fetch("/api/providers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "delete", providerId }),
+        body: JSON.stringify({ action: "delete", providerId, customId }),
       });
       if (res.ok) {
-        toast.success(`Cleared saved credentials for ${providerId}`);
+        toast.success(`Cleared saved credentials for ${customId && customId !== "custom" ? customId : providerId}`);
+        if (customId && customId === selectedCustomId) {
+          setSelectedCustomId("custom");
+        }
         await Promise.all([fetchProviders(), loadStatus()]);
       }
     } finally {
@@ -129,24 +213,67 @@ export function ModelProvidersVaultPanel() {
     toast.success(`Active model switched to ${p.label} (${modelSlug})`);
   };
 
+  const activateCustomEndpoint = (ep: CustomProviderEndpointConfig) => {
+    const modelSlug =
+      ep.id === "custom"
+        ? `custom:${ep.defaultModel || "custom-model"}`
+        : `custom:${ep.id}:${ep.defaultModel || "custom-model"}`;
+    setModel(modelSlug);
+    toast.success(`Active model switched to ${ep.label} (${ep.defaultModel})`);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-ink">All Model Providers (14 Supported)</h3>
+          <h3 className="text-sm font-semibold text-ink">All Model Providers ({providers.length || 14} Supported)</h3>
           <p className="mt-1 text-xs text-mist">
-            Select any AI provider below to verify & save encrypted credentials (stored per-user via AES-256-GCM vault)
-            and route chat/agents directly through that provider.
+            Select any AI provider below to verify & save encrypted credentials and route chat/agents directly through
+            that provider.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void Promise.all([fetchProviders(), loadStatus()])}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-xs text-mist hover:bg-raised hover:text-ink"
-        >
-          <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-          Refresh
-        </button>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-ok/30 bg-ok/10 px-2.5 font-mono text-[11px] text-ok">
+            <ShieldCheck className="size-3.5" />
+            Vault: AES-256-GCM ({vaultInfo?.mode ?? "encrypted"})
+          </span>
+          <button
+            type="button"
+            onClick={() => void Promise.all([fetchProviders(), loadStatus()])}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel px-3 text-xs text-mist hover:bg-raised hover:text-ink"
+          >
+            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+            Refresh
+          </button>
+        </div>
+      </div>
+
+      {/* Fallback Policy Selector */}
+      <div className="rounded-2xl border border-line bg-void p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-semibold text-ink">Execution Fallback Policy</div>
+            <p className="mt-0.5 text-[11px] text-mist">
+              {FALLBACK_POLICY_OPTIONS.find((o) => o.value === fallbackPolicy)?.description}
+            </p>
+          </div>
+          <select
+            aria-label="Fallback Policy"
+            value={fallbackPolicy}
+            onChange={(e) => {
+              const next = e.target.value as FallbackPolicy;
+              void updatePreferences({ fallbackPolicy: next });
+              toast.success(`Fallback policy set to ${next}`);
+            }}
+            className="h-9 rounded-lg border border-line bg-panel px-3 text-xs font-medium text-ink outline-none focus:border-accent"
+          >
+            {FALLBACK_POLICY_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -223,7 +350,12 @@ export function ModelProvidersVaultPanel() {
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => void handleRemoveProvider(activeProvider.id)}
+                  onClick={() =>
+                    void handleRemoveProvider(
+                      activeProvider.id,
+                      activeProvider.id === "custom" ? selectedCustomId : undefined,
+                    )
+                  }
                   className="inline-flex h-7 items-center gap-1 rounded-md border border-line px-2 text-[11px] text-mist hover:border-danger/40 hover:text-danger"
                 >
                   <Trash2 className="size-3" />
@@ -247,29 +379,113 @@ export function ModelProvidersVaultPanel() {
               </button>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {activeProvider.requiresBaseUrl ? (
-                <div className="grid gap-2.5 sm:grid-cols-2">
-                  <label className="block text-[11px] text-mist">
-                    OpenAI-Compatible Base URL
-                    <input
-                      required
-                      value={baseUrlInput}
-                      onChange={(e) => setBaseUrlInput(e.target.value)}
-                      placeholder="http://127.0.0.1:1234/v1 or https://api.example.com/v1"
-                      className="mt-1 h-9 w-full rounded-lg border border-line bg-void px-3 font-mono text-xs text-ink outline-none focus:border-accent"
-                    />
-                  </label>
-                  <label className="block text-[11px] text-mist">
-                    Model Slug / ID
-                    <input
-                      value={customModelInput}
-                      onChange={(e) => setCustomModelInput(e.target.value)}
-                      placeholder="e.g. qwen2.5-coder-32b"
-                      className="mt-1 h-9 w-full rounded-lg border border-line bg-void px-3 font-mono text-xs text-ink outline-none focus:border-accent"
-                    />
-                  </label>
-                </div>
+                <>
+                  {/* Saved Multiple Custom OpenAI-Compatible Endpoints */}
+                  <div className="space-y-2 rounded-xl border border-line bg-void p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-ink">
+                        Saved Custom OpenAI-Compatible Endpoints ({customEndpoints.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCustomId("__new__");
+                          setCustomLabelInput("");
+                          setBaseUrlInput("");
+                          setCustomModelInput("");
+                          setApiKeyInput("");
+                        }}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-panel px-2 text-[11px] text-ink hover:bg-raised"
+                      >
+                        <Plus className="size-3" />
+                        Add Endpoint
+                      </button>
+                    </div>
+                    {customEndpoints.length > 0 ? (
+                      <div className="grid gap-1.5 sm:grid-cols-2">
+                        {customEndpoints.map((ep) => {
+                          const isEpSelected = selectedCustomId === ep.id;
+                          return (
+                            <div
+                              key={ep.id}
+                              className={cn(
+                                "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px]",
+                                isEpSelected ? "border-accent bg-panel" : "border-line bg-panel/60",
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setSelectedCustomId(ep.id)}
+                                className="min-w-0 flex-1 text-left"
+                              >
+                                <div className="truncate font-semibold text-ink">{ep.label}</div>
+                                <div className="truncate font-mono text-[10px] text-dim">
+                                  {ep.baseUrl} · {ep.defaultModel}
+                                </div>
+                              </button>
+                              <div className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => activateCustomEndpoint(ep)}
+                                  className="rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 text-[10px] text-ink hover:bg-accent/25"
+                                >
+                                  Use
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleRemoveProvider("custom", ep.id)}
+                                  aria-label={`Delete ${ep.label}`}
+                                  className="rounded border border-line p-1 text-mist hover:border-danger/40 hover:text-danger"
+                                >
+                                  <Trash2 className="size-3" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-dim">
+                        No custom endpoints saved yet. Add LM Studio, vLLM, LiteLLM, or Azure OpenAI-compatible URLs
+                        below.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2.5 sm:grid-cols-3">
+                    <label className="block text-[11px] text-mist">
+                      Endpoint Label
+                      <input
+                        value={customLabelInput}
+                        onChange={(e) => setCustomLabelInput(e.target.value)}
+                        placeholder="e.g. LM Studio Local"
+                        className="mt-1 h-9 w-full rounded-lg border border-line bg-void px-3 text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </label>
+                    <label className="block text-[11px] text-mist">
+                      OpenAI-Compatible Base URL
+                      <input
+                        required
+                        value={baseUrlInput}
+                        onChange={(e) => setBaseUrlInput(e.target.value)}
+                        placeholder="http://127.0.0.1:1234/v1"
+                        className="mt-1 h-9 w-full rounded-lg border border-line bg-void px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </label>
+                    <label className="block text-[11px] text-mist">
+                      Model Slug / ID
+                      <input
+                        value={customModelInput}
+                        onChange={(e) => setCustomModelInput(e.target.value)}
+                        placeholder="e.g. qwen2.5-coder-32b"
+                        className="mt-1 h-9 w-full rounded-lg border border-line bg-void px-3 font-mono text-xs text-ink outline-none focus:border-accent"
+                      />
+                    </label>
+                  </div>
+                </>
               ) : null}
 
               <div className="flex flex-col gap-2 sm:flex-row">

@@ -1,3 +1,5 @@
+import type { ModelProviderId } from "./types.ts";
+
 export type ProviderMessageRole = "system" | "user" | "assistant" | "tool";
 
 export interface ProviderToolCall {
@@ -21,7 +23,7 @@ export interface ProviderToolDefinition {
 
 export interface ProviderModelInfo {
   name: string;
-  provider: "ollama" | "openrouter" | "groq" | "gemini" | "openai" | "anthropic" | "local";
+  provider: ModelProviderId;
   sizeBytes?: number;
   digest?: string;
   modifiedAt?: string;
@@ -35,6 +37,30 @@ export interface ProviderModelInfo {
     thinking: boolean;
     embedding: boolean;
   };
+}
+
+export interface OllamaRunningModelInfo {
+  name: string;
+  model: string;
+  sizeBytes: number;
+  sizeVramBytes: number;
+  digest?: string;
+  expiresAt?: string;
+  contextLength?: number;
+  family?: string;
+  parameterSize?: string;
+  quantization?: string;
+}
+
+export interface OllamaLifecycleStatus {
+  ok: boolean;
+  baseUrl: string;
+  version?: string;
+  latencyMs: number;
+  modelsCount: number;
+  tags: ProviderModelInfo[];
+  runningModels: OllamaRunningModelInfo[];
+  error?: string;
 }
 
 export interface ProviderModelDetail extends ProviderModelInfo {
@@ -95,4 +121,5 @@ export interface LLMProvider {
     onProgress?: (ev: PullProgressEvent) => void,
     signal?: AbortSignal,
   ): Promise<void>;
+  deleteModel?(name: string): Promise<void>;
 }

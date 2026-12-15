@@ -391,24 +391,6 @@ export const DEFAULT_MODEL_CATALOG: ModelDescriptor[] = [
     available: true,
     source: "curated_default",
   },
-  {
-    id: "tyc-local",
-    provider: "local",
-    label: "Local Workspace Utilities (Non-AI)",
-    tier: "local",
-    capabilities: {
-      streaming: false,
-      toolCalling: false,
-      structuredOutput: false,
-      vision: false,
-      reasoning: false,
-      contextWindow: 16_384,
-      maxOutputTokens: 4_096,
-    },
-    pricing: { promptPer1MUsd: 0, completionPer1MUsd: 0, isFreeTier: true },
-    available: false,
-    source: "on_box",
-  },
 ];
 
 export function meetsCapabilities(model: ModelDescriptor, req?: ModelRequirements): boolean {
@@ -465,7 +447,7 @@ function scoreCandidate(model: ModelDescriptor, input: RouteSelectionInput): num
 
 export function selectModelRoute(input: RouteSelectionInput): RouteSelectionResult {
   const configured = input.catalog.filter(
-    (m) => m.provider !== "local" && input.configuredProviders.has(m.provider),
+    (m) => input.configuredProviders.has(m.provider),
   );
   const eligible = configured.filter((m) => meetsCapabilities(m, input.requirements));
   const rejectedCount = input.catalog.length - eligible.length;
@@ -479,7 +461,7 @@ export function selectModelRoute(input: RouteSelectionInput): RouteSelectionResu
     };
   }
 
-  if (input.preferredModelId && input.preferredModelId !== "tyc-local") {
+  if (input.preferredModelId) {
     const exact = eligible.find((m) => m.id === input.preferredModelId);
     if (exact) {
       const rest = eligible

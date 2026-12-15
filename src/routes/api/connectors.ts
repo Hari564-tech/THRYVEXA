@@ -111,6 +111,26 @@ export const Route = createFileRoute("/api/connectors")({
               service: typeof body.service === "string" ? body.service : undefined,
               envName: typeof body.envName === "string" ? body.envName : undefined,
               autoSendInChat: typeof body.autoSendInChat === "boolean" ? body.autoSendInChat : undefined,
+              smtpHost: typeof body.smtpHost === "string" ? body.smtpHost : undefined,
+              smtpPort: typeof body.smtpPort === "number" ? body.smtpPort : undefined,
+              smtpSecure:
+                body.smtpSecure === "tls" || body.smtpSecure === "starttls" || body.smtpSecure === "plain"
+                  ? body.smtpSecure
+                  : undefined,
+              imapHost: typeof body.imapHost === "string" ? body.imapHost : undefined,
+              imapPort: typeof body.imapPort === "number" ? body.imapPort : undefined,
+              imapSecure:
+                body.imapSecure === "tls" || body.imapSecure === "starttls" || body.imapSecure === "plain"
+                  ? body.imapSecure
+                  : undefined,
+              username: typeof body.username === "string" ? body.username : undefined,
+              password: typeof body.password === "string" ? body.password : undefined,
+              signingSecret: typeof body.signingSecret === "string" ? body.signingSecret : undefined,
+              wabaId: typeof body.wabaId === "string" ? body.wabaId : undefined,
+              appSecret: typeof body.appSecret === "string" ? body.appSecret : undefined,
+              apiBaseUrl: typeof body.apiBaseUrl === "string" ? body.apiBaseUrl : undefined,
+              allowLocalhost: typeof body.allowLocalhost === "boolean" ? body.allowLocalhost : undefined,
+              rejectUnauthorized: typeof body.rejectUnauthorized === "boolean" ? body.rejectUnauthorized : undefined,
             });
             return Response.json(res);
           }

@@ -3,13 +3,14 @@ import { env } from "@/lib/env.server";
 import {
   configuredProvidersFromKeys,
   extractOpenRouterByokKey,
+  resolveExecutionModel,
 } from "@/modules/model-gateway/executor.server";
 import {
   listOpenRouterModels,
   testOpenRouterKey,
 } from "@/modules/model-gateway/openrouter.server";
 import { DEFAULT_MODEL_CATALOG, selectModelRoute } from "@/modules/model-gateway/registry";
-import { RoutingModeSchema } from "@/modules/model-gateway/types";
+import { FallbackPolicySchema, RoutingModeSchema } from "@/modules/model-gateway/types";
 import { redactSecrets } from "@/modules/security/redact";
 
 export const Route = createFileRoute("/api/gateway/openrouter")({
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/api/gateway/openrouter")({
           action?: string;
           apiKey?: string;
           mode?: string;
+          fallbackPolicy?: string;
           preferredModelId?: string;
           taskComplexity?: "low" | "medium" | "high";
           requireTools?: boolean;
@@ -66,6 +68,13 @@ export const Route = createFileRoute("/api/gateway/openrouter")({
         if (body.action === "preview_route") {
           const parsedMode = RoutingModeSchema.safeParse(body.mode ?? "smart");
           const mode = parsedMode.success ? parsedMode.data : "smart";
+          const parsedPolicy = FallbackPolicySchema.safeParse(body.fallbackPolicy ?? "auto");
+          const fallbackPolicy = parsedPolicy.success ? parsedPolicy.data : "auto";
+          const execution = resolveExecutionModel({
+            preferredModelId: body.preferredModelId,
+            mode,
+            fallbackPolicy,
+          });
           const configured = configuredProvidersFromKeys({
             openrouterKey: candidateKey || undefined,
             groqKey: env("GROQ_API_KEY"),
@@ -73,7 +82,7 @@ export const Route = createFileRoute("/api/gateway/openrouter")({
           });
           const selection = selectModelRoute({
             mode,
-            preferredModelId: body.preferredModelId,
+            preferredModelId: execution.modelId,
             taskComplexity: body.taskComplexity ?? "medium",
             configuredProviders: configured,
             requirements: {
@@ -82,7 +91,7 @@ export const Route = createFileRoute("/api/gateway/openrouter")({
             },
             catalog: DEFAULT_MODEL_CATALOG,
           });
-          return Response.json({ ok: true, mode, selection });
+          return Response.json({ ok: true, mode, fallbackPolicy, selection });
         }
 
         return Response.json(

@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { FallbackPolicySchema, type FallbackPolicy } from "../shared/contracts.ts";
+
+export { FallbackPolicySchema, type FallbackPolicy };
 
 export const OPENROUTER_API_BASE = "https://openrouter.ai/api/v1";
 
@@ -17,7 +20,6 @@ export const ModelProviderIdSchema = z.enum([
   "perplexity",
   "cohere",
   "custom",
-  "local",
 ]);
 
 export type ModelProviderId = z.infer<typeof ModelProviderIdSchema>;
@@ -31,6 +33,29 @@ export const RoutingModeSchema = z.enum([
 ]);
 
 export type RoutingMode = z.infer<typeof RoutingModeSchema>;
+
+export interface CustomProviderEndpointConfig {
+  id: string;
+  label: string;
+  baseUrl: string;
+  defaultModel: string;
+  apiKey?: string;
+  maskedKey?: string;
+  status?: "connected" | "configured" | "error" | "not_configured";
+  note?: string;
+}
+
+export type GatewayStreamChunk =
+  | { type: "delta"; text: string }
+  | { type: "reasoning"; text: string }
+  | {
+      type: "usage";
+      promptTokens: number;
+      completionTokens: number;
+      totalTokens: number;
+      source: "provider" | "estimated";
+    }
+  | { type: "meta"; provider: string; model: string; fallbackFrom?: string };
 
 export const ModelCapabilitiesSchema = z.object({
   streaming: z.boolean(),

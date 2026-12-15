@@ -1,20 +1,24 @@
 import dns from "node:dns/promises";
 import net from "node:net";
-import { env } from "@/lib/env.server";
-import { isPrivateOrMetadataIp } from "@/modules/browser-tools/qa.server";
-import { maskApiKey, redactSecrets } from "@/modules/security/redact";
-import { decryptVaultJson, encryptVaultJson } from "@/modules/security/vault.server";
-import { extractOpenRouterByokKey, type CloudProviderName, type GatewayKeys } from "./executor.server";
-import { OllamaProvider } from "./ollama.server";
-import { testOpenRouterKey } from "./openrouter.server";
-import type { ModelProviderId } from "./types";
+import { env } from "../../lib/env.server.ts";
+import { isPrivateOrMetadataIp } from "../browser-tools/qa.server.ts";
+import { maskApiKey, redactSecrets } from "../security/redact.ts";
+import { decryptVaultJson, encryptVaultJson, getVaultBackendInfo } from "../security/vault.server.ts";
+import {
+  extractOpenRouterByokKey,
+  type CloudProviderName,
+  type GatewayKeys,
+} from "./stream.server.ts";
+import { OllamaProvider, detectOllamaStatus } from "./ollama.server.ts";
+import { testOpenRouterKey } from "./openrouter.server.ts";
+import type { CustomProviderEndpointConfig, ModelProviderId } from "./types.ts";
 
 export interface ProviderSql {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
 }
 
 export interface ProviderMetadata {
-  id: Exclude<ModelProviderId, "local">;
+  id: ModelProviderId;
   label: string;
   defaultModelId: string;
   placeholder: string;
@@ -50,7 +54,7 @@ export const PROVIDER_CATALOG: readonly ProviderMetadata[] = [
     label: "Google Gemini",
     defaultModelId: "gemini-flash",
     placeholder: "AIza...",
-    keyHint: "Gemini 2.5 Flash via Google AI Studio OpenAI-compatible API",
+    keyHint: "Gemini 2.5 Flash via Google AI Studio Streaming SSE API",
   },
   {
     id: "groq",
@@ -121,13 +125,29 @@ export const PROVIDER_CATALOG: readonly ProviderMetadata[] = [
     label: "Custom OpenAI-Compatible",
     defaultModelId: "custom-model",
     placeholder: "Optional Bearer key (LM Studio / vLLM / LiteLLM)",
-    keyHint: "Any https:// or localhost OpenAI-compatible `/v1` base URL",
+    keyHint: "One or more https:// or localhost OpenAI-compatible `/v1` base URLs",
     requiresBaseUrl: true,
   },
 ] as const;
 
-export function isValidProviderId(id: string): id is Exclude<ModelProviderId, "local"> {
+export function isValidProviderId(id: string): id is ModelProviderId {
   return PROVIDER_CATALOG.some((p) => p.id === id);
+}
+
+export function isCustomProviderStorageId(id: string): boolean {
+  return id === "custom" || /^custom:[a-z0-9][a-z0-9_-]{0,47}$/i.test(id);
+}
+
+export function normalizeCustomStorageId(customId?: string, label?: string): string {
+  const raw = (customId ?? "").trim();
+  if (!raw || raw === "custom") {
+    const cleanLabel = (label ?? "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!cleanLabel) return "custom";
+    return `custom:${cleanLabel.slice(0, 40)}`;
+  }
+  const suffix = raw.startsWith("custom:") ? raw.slice("custom:".length) : raw;
+  const sanitized = suffix.toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 44);
+  return sanitized ? `custom:${sanitized}` : "custom";
 }
 
 export async function validateCustomProviderUrl(rawUrl: string): Promise<string> {
@@ -160,7 +180,7 @@ export async function validateCustomProviderUrl(rawUrl: string): Promise<string>
 }
 
 export async function verifyProviderCredentials(input: {
-  providerId: Exclude<ModelProviderId, "local">;
+  providerId: ModelProviderId;
   apiKey?: string;
   baseUrl?: string;
   customModel?: string;
@@ -171,7 +191,7 @@ export async function verifyProviderCredentials(input: {
 
   if (input.providerId === "ollama") {
     const url = input.baseUrl?.trim() || "http://127.0.0.1:11434";
-    const res = await new OllamaProvider({ baseUrl: url, fetchImpl: fetchFn, timeoutMs: 2500 }).testConnection();
+    const res = await detectOllamaStatus(url, { fetchImpl: fetchFn, timeoutMs: 2500 });
     return res.ok
       ? { ok: true, status: "connected", detail: `Connected to Ollama (${res.modelsCount ?? 0} local models)` }
       : { ok: false, status: "error", detail: res.error || "Ollama server unreachable." };
@@ -211,15 +231,17 @@ export async function verifyProviderCredentials(input: {
       : { ok: false, status: "error", detail: res.error || "OpenRouter key verification failed." };
   }
 
-  const probeTable: Partial<Record<Exclude<CloudProviderName, "openrouter" | "custom">, { url: string; headers: Record<string, string> }>> = {
+  const probeTable: Partial<
+    Record<Exclude<CloudProviderName, "openrouter" | "custom">, { url: string; headers: Record<string, string> }>
+  > = {
     openai: { url: "https://api.openai.com/v1/models", headers: { Authorization: `Bearer ${key}` } },
     anthropic: {
       url: "https://api.anthropic.com/v1/models",
       headers: { "x-api-key": key, "anthropic-version": "2023-06-01" },
     },
     gemini: {
-      url: `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`,
-      headers: {},
+      url: "https://generativelanguage.googleapis.com/v1beta/models",
+      headers: { "x-goog-api-key": key },
     },
     groq: { url: "https://api.groq.com/openai/v1/models", headers: { Authorization: `Bearer ${key}` } },
     deepseek: { url: "https://api.deepseek.com/models", headers: { Authorization: `Bearer ${key}` } },
@@ -297,6 +319,47 @@ type StoredProviderRow = {
   updated_at: string;
 };
 
+type StoredVaultPayload = {
+  apiKey?: string;
+  label?: string;
+};
+
+export async function listCustomProviderEndpoints(
+  sql: ProviderSql,
+  userId: string,
+): Promise<CustomProviderEndpointConfig[]> {
+  const rows = await sql
+    .query<StoredProviderRow>(
+      `select provider_id, encrypted_secret, masked_key, base_url, custom_model, status, account_label, last_error, updated_at
+       from ide_user_provider_keys
+       where user_id = $1 and (provider_id = 'custom' or provider_id like 'custom:%')
+       order by case when provider_id = 'custom' then 0 else 1 end, updated_at desc`,
+      [userId],
+    )
+    .catch(() => []);
+
+  return rows.map((row) => {
+    const dec = decryptVaultJson<StoredVaultPayload>(row.encrypted_secret);
+    const id = row.provider_id === "custom" ? "custom" : row.provider_id.slice("custom:".length);
+    const label =
+      dec?.label?.trim() ||
+      (row.provider_id === "custom" ? "Primary Custom Endpoint" : id);
+    const status =
+      row.status === "connected" || row.status === "configured" || row.status === "error"
+        ? row.status
+        : "configured";
+    return {
+      id,
+      label,
+      baseUrl: row.base_url || "",
+      defaultModel: row.custom_model || "custom-model",
+      maskedKey: row.masked_key || "",
+      status,
+      note: row.account_label || row.last_error || "",
+    };
+  });
+}
+
 export async function listUserProviderStatuses(
   sql: ProviderSql,
   userId: string,
@@ -308,8 +371,11 @@ export async function listUserProviderStatuses(
     [userId],
   );
   const byId = new Map(rows.map((r) => [r.provider_id, r]));
+  const customRows = rows.filter(
+    (r) => r.provider_id === "custom" || r.provider_id.startsWith("custom:"),
+  );
 
-  const envMap: Partial<Record<Exclude<ModelProviderId, "local">, string | undefined>> = {
+  const envMap: Partial<Record<ModelProviderId, string | undefined>> = {
     openrouter: env("OPENROUTER_API_KEY") || options?.sessionOpenrouterKey,
     groq: env("GROQ_API_KEY"),
     gemini: env("GEMINI_API_KEY"),
@@ -325,7 +391,7 @@ export async function listUserProviderStatuses(
   };
 
   return PROVIDER_CATALOG.map((meta) => {
-    const saved = byId.get(meta.id);
+    const saved = meta.id === "custom" ? (byId.get("custom") ?? customRows[0]) : byId.get(meta.id);
     const hasEnv = Boolean(envMap[meta.id]?.trim());
     if (meta.id === "ollama") {
       const reachable = Boolean(options?.ollamaReachable);
@@ -352,9 +418,11 @@ export async function listUserProviderStatuses(
       baseUrl: saved?.base_url || "",
       customModel: saved?.custom_model || "",
       note:
-        saved?.account_label ||
-        saved?.last_error ||
-        (hasEnv ? "Configured via server/session environment" : "Add your API key to activate"),
+        meta.id === "custom" && customRows.length > 1
+          ? `${customRows.length} custom OpenAI-compatible endpoints configured`
+          : saved?.account_label ||
+            saved?.last_error ||
+            (hasEnv ? "Configured via server/session environment" : "Add your API key to activate"),
     };
   });
 }
@@ -363,7 +431,9 @@ export async function saveUserProviderKey(
   sql: ProviderSql,
   userId: string,
   input: {
-    providerId: Exclude<ModelProviderId, "local">;
+    providerId: ModelProviderId;
+    customId?: string;
+    label?: string;
     apiKey?: string;
     baseUrl?: string;
     customModel?: string;
@@ -375,24 +445,49 @@ export async function saveUserProviderKey(
     cleanBaseUrl = await validateCustomProviderUrl(cleanBaseUrl);
   }
 
+  const storageProviderId =
+    input.providerId === "custom"
+      ? input.customId?.trim() || input.label?.trim()
+        ? normalizeCustomStorageId(input.customId, input.label)
+        : "custom"
+      : input.providerId;
+
+  let effectiveKey = input.apiKey?.trim() ?? "";
+  if (!effectiveKey && input.providerId === "custom") {
+    const existing = await sql
+      .query<{ encrypted_secret: string }>(
+        `select encrypted_secret from ide_user_provider_keys where user_id = $1 and provider_id = $2 limit 1`,
+        [userId, storageProviderId],
+      )
+      .catch(() => []);
+    if (existing[0]?.encrypted_secret) {
+      const dec = decryptVaultJson<StoredVaultPayload>(existing[0].encrypted_secret);
+      effectiveKey = dec?.apiKey?.trim() ?? "";
+    }
+  }
+
   let status: "connected" | "configured" | "error" = "configured";
   let detail = "Saved in encrypted user vault.";
   if (input.verify !== false) {
     const check = await verifyProviderCredentials({
       providerId: input.providerId,
-      apiKey: input.apiKey,
+      apiKey: effectiveKey,
       baseUrl: cleanBaseUrl,
       customModel: input.customModel,
     });
     status = check.status;
     detail = check.detail;
-    if (!check.ok && input.apiKey?.trim()) {
+    if (!check.ok && (effectiveKey || input.providerId === "custom")) {
       throw new Error(check.detail);
     }
   }
 
-  const encrypted = encryptVaultJson({ apiKey: input.apiKey?.trim() ?? "" });
-  const masked = input.apiKey?.trim() ? maskApiKey(input.apiKey.trim()) : "";
+  const labelClean = input.label?.trim() || undefined;
+  const encrypted = encryptVaultJson({
+    apiKey: effectiveKey,
+    ...(labelClean ? { label: labelClean } : {}),
+  });
+  const masked = effectiveKey ? maskApiKey(effectiveKey) : "";
 
   await sql.query(
     `insert into ide_user_provider_keys (
@@ -408,10 +503,27 @@ export async function saveUserProviderKey(
        last_error = '',
        last_tested_at = now(),
        updated_at = now()`,
-    [userId, input.providerId, encrypted, masked, cleanBaseUrl, input.customModel?.trim() ?? "", status, detail.slice(0, 240)],
+    [
+      userId,
+      storageProviderId,
+      encrypted,
+      masked,
+      cleanBaseUrl,
+      input.customModel?.trim() ?? "",
+      status,
+      (labelClean ? `${labelClean} · ${detail}` : detail).slice(0, 240),
+    ],
   );
 
-  return { ok: true, providerId: input.providerId, status, maskedKey: masked, detail };
+  return {
+    ok: true,
+    providerId: input.providerId,
+    storageProviderId,
+    customId: storageProviderId === "custom" ? "custom" : storageProviderId.replace(/^custom:/, ""),
+    status,
+    maskedKey: masked,
+    detail,
+  };
 }
 
 export async function deleteUserProviderKey(sql: ProviderSql, userId: string, providerId: string): Promise<void> {
@@ -422,23 +534,45 @@ export async function loadMergedGatewayKeys(
   sql: ProviderSql,
   userId: string | null | undefined,
   request?: Request,
-  userSettings?: { preferences?: { ollamaBaseUrl?: string; ollamaDefaultModel?: string } } | null,
+  userSettings?: { preferences?: { ollamaBaseUrl?: string; ollamaDefaultModel?: string; ollamaFallbackModel?: string } } | null,
 ): Promise<GatewayKeys> {
-  const vaultMap = new Map<string, { apiKey?: string; baseUrl?: string; customModel?: string }>();
+  const vaultMap = new Map<string, { apiKey?: string; baseUrl?: string; customModel?: string; label?: string; status?: string }>();
+  const customEndpoints: CustomProviderEndpointConfig[] = [];
+
   if (userId) {
     const rows = await sql
       .query<StoredProviderRow>(
-        `select provider_id, encrypted_secret, base_url, custom_model from ide_user_provider_keys where user_id = $1`,
+        `select provider_id, encrypted_secret, masked_key, base_url, custom_model, status, account_label
+         from ide_user_provider_keys where user_id = $1
+         order by case when provider_id = 'custom' then 0 else 1 end, updated_at desc`,
         [userId],
       )
       .catch(() => []);
     for (const row of rows) {
-      const dec = decryptVaultJson<{ apiKey?: string }>(row.encrypted_secret);
+      const dec = decryptVaultJson<StoredVaultPayload>(row.encrypted_secret);
+      const apiKey = dec?.apiKey?.trim();
+      const baseUrl = row.base_url?.trim();
+      const customModel = row.custom_model?.trim();
       vaultMap.set(row.provider_id, {
-        apiKey: dec?.apiKey?.trim(),
-        baseUrl: row.base_url?.trim(),
-        customModel: row.custom_model?.trim(),
+        apiKey,
+        baseUrl,
+        customModel,
+        label: dec?.label?.trim(),
+        status: row.status,
       });
+      if (row.provider_id === "custom" || row.provider_id.startsWith("custom:")) {
+        if (baseUrl) {
+          const epId = row.provider_id === "custom" ? "custom" : row.provider_id.slice("custom:".length);
+          customEndpoints.push({
+            id: epId,
+            label: dec?.label?.trim() || (epId === "custom" ? "Primary Custom Endpoint" : epId),
+            baseUrl,
+            defaultModel: customModel || "custom-model",
+            apiKey,
+            maskedKey: row.masked_key || "",
+          });
+        }
+      }
     }
   }
 
@@ -447,7 +581,13 @@ export async function loadMergedGatewayKeys(
 
   const sessionOrHeader = request ? extractOpenRouterByokKey(request) : undefined;
   const ollamaTag = userSettings?.preferences?.ollamaDefaultModel?.trim();
+  const ollamaFallback = userSettings?.preferences?.ollamaFallbackModel?.trim();
   const ollamaBase = userSettings?.preferences?.ollamaBaseUrl?.trim() || env("OLLAMA_BASE_URL") || "http://127.0.0.1:11434";
+  const primaryCustom = vaultMap.get("custom") ?? (customEndpoints[0] ? {
+    apiKey: customEndpoints[0].apiKey,
+    baseUrl: customEndpoints[0].baseUrl,
+    customModel: customEndpoints[0].defaultModel,
+  } : undefined);
 
   return {
     openrouterKey: sessionOrHeader || pick("openrouter", "OPENROUTER_API_KEY"),
@@ -462,9 +602,14 @@ export async function loadMergedGatewayKeys(
     fireworksKey: pick("fireworks", "FIREWORKS_API_KEY"),
     perplexityKey: pick("perplexity", "PERPLEXITY_API_KEY"),
     cohereKey: pick("cohere", "COHERE_API_KEY"),
-    customApiKey: vaultMap.get("custom")?.apiKey,
-    customBaseUrl: vaultMap.get("custom")?.baseUrl,
-    customModel: vaultMap.get("custom")?.customModel,
+    customApiKey: primaryCustom?.apiKey,
+    customBaseUrl: primaryCustom?.baseUrl,
+    customModel: primaryCustom?.customModel,
+    ...(customEndpoints.length > 0 ? { customEndpoints } : {}),
     ollamaBaseUrl: ollamaTag || vaultMap.get("ollama")?.baseUrl ? (vaultMap.get("ollama")?.baseUrl || ollamaBase) : undefined,
+    ollamaDefaultModel: ollamaTag || undefined,
+    ollamaFallbackModel: ollamaFallback || undefined,
   };
 }
+
+export { OllamaProvider, getVaultBackendInfo };

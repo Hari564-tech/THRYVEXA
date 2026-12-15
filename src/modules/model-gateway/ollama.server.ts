@@ -2,6 +2,8 @@ import { z } from "zod";
 import { redactSecrets } from "../security/redact.ts";
 import type {
   LLMProvider,
+  OllamaLifecycleStatus,
+  OllamaRunningModelInfo,
   ProviderChatOptions,
   ProviderChatResult,
   ProviderMessage,
@@ -30,6 +32,7 @@ export interface OllamaConnectionStatus {
   version?: string;
   latencyMs: number;
   modelsCount: number;
+  runningModels?: OllamaRunningModelInfo[];
   error?: string;
 }
 
@@ -88,6 +91,63 @@ interface RawOllamaTagModel {
   capabilities?: string[];
 }
 
+interface RawOllamaPsModel {
+  name?: string;
+  model?: string;
+  size?: number;
+  size_vram?: number;
+  digest?: string;
+  expires_at?: string;
+  context_length?: number;
+  details?: {
+    family?: string;
+    parameter_size?: string;
+    quantization_level?: string;
+    context_length?: number;
+  };
+}
+
+function mapRawTagModel(m: RawOllamaTagModel): ProviderModelInfo {
+  const name = m.name || m.model || "unknown";
+  const caps = Array.isArray(m.capabilities) ? m.capabilities : [];
+  const toolsCap = caps.includes("tools");
+  const thinkingCap = caps.includes("thinking");
+  const embeddingCap = caps.includes("embedding") || name.toLowerCase().includes("embed");
+  return {
+    name,
+    provider: "ollama",
+    sizeBytes: typeof m.size === "number" ? m.size : undefined,
+    digest: m.digest,
+    modifiedAt: m.modified_at,
+    family: m.details?.family,
+    parameterSize: m.details?.parameter_size,
+    quantization: m.details?.quantization_level,
+    contextLength: m.details?.context_length ?? 8192,
+    capabilities: {
+      completion: !embeddingCap,
+      tools: toolsCap,
+      thinking: thinkingCap,
+      embedding: embeddingCap,
+    },
+  };
+}
+
+function mapRawPsModel(m: RawOllamaPsModel): OllamaRunningModelInfo {
+  const name = m.name || m.model || "unknown";
+  return {
+    name,
+    model: m.model || name,
+    sizeBytes: typeof m.size === "number" ? m.size : 0,
+    sizeVramBytes: typeof m.size_vram === "number" ? m.size_vram : 0,
+    digest: m.digest,
+    expiresAt: m.expires_at,
+    contextLength: m.context_length ?? m.details?.context_length,
+    family: m.details?.family,
+    parameterSize: m.details?.parameter_size,
+    quantization: m.details?.quantization_level,
+  };
+}
+
 export class OllamaProvider implements LLMProvider {
   readonly id = "ollama";
   readonly baseUrl: string;
@@ -128,9 +188,10 @@ export class OllamaProvider implements LLMProvider {
   async testConnection(): Promise<OllamaConnectionStatus> {
     const started = Date.now();
     try {
-      const [verRes, tagsRes] = await Promise.all([
+      const [verRes, tagsRes, psRes] = await Promise.all([
         this.fetchWithTimeout("/api/version", { method: "GET" }, 5000),
         this.fetchWithTimeout("/api/tags", { method: "GET" }, 5000),
+        this.fetchWithTimeout("/api/ps", { method: "GET" }, 5000).catch(() => null),
       ]);
       if (!tagsRes.ok) {
         return {
@@ -138,6 +199,7 @@ export class OllamaProvider implements LLMProvider {
           baseUrl: this.baseUrl,
           latencyMs: Date.now() - started,
           modelsCount: 0,
+          runningModels: [],
           error: `Ollama HTTP ${tagsRes.status}`,
         };
       }
@@ -147,12 +209,18 @@ export class OllamaProvider implements LLMProvider {
       const tagsJson = (await tagsRes.json().catch(() => ({ models: [] }))) as {
         models?: RawOllamaTagModel[];
       };
+      const psJson =
+        psRes && psRes.ok
+          ? ((await psRes.json().catch(() => ({ models: [] }))) as { models?: RawOllamaPsModel[] })
+          : { models: [] };
+      const runningModels = Array.isArray(psJson.models) ? psJson.models.map(mapRawPsModel) : [];
       return {
         ok: true,
         baseUrl: this.baseUrl,
         version: verJson.version || "connected",
         latencyMs: Date.now() - started,
         modelsCount: Array.isArray(tagsJson.models) ? tagsJson.models.length : 0,
+        runningModels,
       };
     } catch (err) {
       return {
@@ -160,8 +228,23 @@ export class OllamaProvider implements LLMProvider {
         baseUrl: this.baseUrl,
         latencyMs: Date.now() - started,
         modelsCount: 0,
+        runningModels: [],
         error: formatOllamaError(err),
       };
+    }
+  }
+
+  async listRunningModels(): Promise<OllamaRunningModelInfo[]> {
+    try {
+      const res = await this.fetchWithTimeout("/api/ps", { method: "GET" }, 5000);
+      if (!res.ok) {
+        if (res.status === 404) return [];
+        throw new Error(`Ollama /api/ps HTTP ${res.status}`);
+      }
+      const data = (await res.json().catch(() => ({ models: [] }))) as { models?: RawOllamaPsModel[] };
+      return Array.isArray(data.models) ? data.models.map(mapRawPsModel) : [];
+    } catch (err) {
+      throw new Error(formatOllamaError(err));
     }
   }
 
@@ -537,7 +620,181 @@ export class OllamaProvider implements LLMProvider {
         }
       }
     }
+    if (buf.trim()) {
+      try {
+        const item = JSON.parse(buf.trim()) as {
+          status?: string;
+          digest?: string;
+          total?: number;
+          completed?: number;
+          error?: string;
+        };
+        if (item.error) throw new Error(item.error);
+        const percent =
+          typeof item.total === "number" && item.total > 0 && typeof item.completed === "number"
+            ? Math.min(100, Math.round((item.completed / item.total) * 100))
+            : undefined;
+        onProgress?.({
+          status: item.status ?? "pulling",
+          digest: item.digest,
+          total: item.total,
+          completed: item.completed,
+          percent,
+        });
+      } catch (err) {
+        if (err instanceof Error && !err.message.includes("JSON")) throw err;
+      }
+    }
   }
+
+  async deleteModel(name: string): Promise<void> {
+    const clean = name.trim();
+    if (!clean) throw new Error("Model name is required.");
+    try {
+      const res = await this.fetchWithTimeout(
+        "/api/delete",
+        {
+          method: "DELETE",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ model: clean }),
+        },
+        15_000,
+      );
+      if (!res.ok) {
+        const body = await res.text().catch(() => "");
+        throw new Error(`HTTP ${res.status} ${body}`);
+      }
+    } catch (err) {
+      throw new Error(formatOllamaError(err, clean));
+    }
+  }
+}
+
+/**
+ * Probes Ollama `/api/version`, `/api/tags`, and `/api/ps` (currently loaded VRAM models)
+ * to return a complete native lifecycle status snapshot.
+ */
+export async function detectOllamaStatus(
+  baseUrl?: string,
+  options?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<OllamaLifecycleStatus> {
+  const started = Date.now();
+  let normalized: string;
+  try {
+    normalized = normalizeOllamaBaseUrl(baseUrl);
+  } catch (err) {
+    return {
+      ok: false,
+      baseUrl: (baseUrl ?? "").trim() || DEFAULT_OLLAMA_BASE_URL,
+      latencyMs: Date.now() - started,
+      modelsCount: 0,
+      tags: [],
+      runningModels: [],
+      error: err instanceof Error ? err.message : "Invalid Ollama Base URL.",
+    };
+  }
+
+  const provider = new OllamaProvider({
+    baseUrl: normalized,
+    fetchImpl: options?.fetchImpl,
+    timeoutMs: options?.timeoutMs ?? 5000,
+  });
+  const fetchFn = provider.fetchImpl;
+  const timeoutMs = options?.timeoutMs ?? 5000;
+
+  const timedGet = async (path: string): Promise<Response> => {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), timeoutMs);
+    try {
+      return await fetchFn(`${normalized}${path}`, { method: "GET", signal: ac.signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  try {
+    const [verRes, tagsRes, psRes] = await Promise.all([
+      timedGet("/api/version").catch(() => null),
+      timedGet("/api/tags"),
+      timedGet("/api/ps").catch(() => null),
+    ]);
+
+    if (!tagsRes.ok) {
+      return {
+        ok: false,
+        baseUrl: normalized,
+        latencyMs: Date.now() - started,
+        modelsCount: 0,
+        tags: [],
+        runningModels: [],
+        error: `Ollama HTTP ${tagsRes.status}`,
+      };
+    }
+
+    const verJson =
+      verRes && verRes.ok
+        ? ((await verRes.json().catch(() => ({}))) as { version?: string })
+        : {};
+    const tagsJson = (await tagsRes.json().catch(() => ({ models: [] }))) as {
+      models?: RawOllamaTagModel[];
+    };
+    const psJson =
+      psRes && psRes.ok
+        ? ((await psRes.json().catch(() => ({ models: [] }))) as { models?: RawOllamaPsModel[] })
+        : { models: [] };
+
+    const tags = Array.isArray(tagsJson.models) ? tagsJson.models.map(mapRawTagModel) : [];
+    const runningModels = Array.isArray(psJson.models) ? psJson.models.map(mapRawPsModel) : [];
+
+    return {
+      ok: true,
+      baseUrl: normalized,
+      version: verJson.version || "connected",
+      latencyMs: Date.now() - started,
+      modelsCount: tags.length,
+      tags,
+      runningModels,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      baseUrl: normalized,
+      latencyMs: Date.now() - started,
+      modelsCount: 0,
+      tags: [],
+      runningModels: [],
+      error: formatOllamaError(err),
+    };
+  }
+}
+
+export async function pullOllamaModel(
+  baseUrl: string | undefined,
+  model: string,
+  onProgress?: (ev: PullProgressEvent) => void,
+  signal?: AbortSignal,
+  options?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<void> {
+  const provider = new OllamaProvider({
+    baseUrl,
+    fetchImpl: options?.fetchImpl,
+    timeoutMs: options?.timeoutMs ?? 300_000,
+  });
+  await provider.pullModel(model, onProgress, signal);
+}
+
+export async function deleteOllamaModel(
+  baseUrl: string | undefined,
+  model: string,
+  options?: { fetchImpl?: typeof fetch; timeoutMs?: number },
+): Promise<{ ok: boolean; model: string }> {
+  const provider = new OllamaProvider({
+    baseUrl,
+    fetchImpl: options?.fetchImpl,
+    timeoutMs: options?.timeoutMs ?? 15_000,
+  });
+  await provider.deleteModel(model);
+  return { ok: true, model: model.trim() };
 }
 
 function normalizeOllamaToolCalls(

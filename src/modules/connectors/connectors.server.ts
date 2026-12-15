@@ -1,15 +1,17 @@
 import tls from "node:tls";
 import dns from "node:dns/promises";
 import net from "node:net";
-import { env } from "@/lib/env.server";
-import { isPrivateOrMetadataIp } from "@/modules/browser-tools/qa.server";
-import { redactSecrets } from "@/modules/security/redact";
+import { env } from "../../lib/env.server.ts";
+import { isPrivateOrMetadataIp } from "../browser-tools/qa.server.ts";
+import { validateMcpEndpointUrl } from "../integrations/mcp-client.server.ts";
+import { listImapFolders, sendSmtpEmail } from "../plugins/adapters/email.server.ts";
+import { redactSecrets } from "../security/redact.ts";
 import {
   decryptVaultJson,
   encryptVaultJson,
   signOAuthState,
   verifyOAuthState,
-} from "@/modules/security/vault.server";
+} from "../security/vault.server.ts";
 
 export interface ConnectorSql {
   query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
@@ -17,9 +19,11 @@ export interface ConnectorSql {
 
 export type ConnectorId =
   | "gmail"
+  | "email"
   | "whatsapp"
   | "github"
   | "slack"
+  | "webhook"
   | "discord"
   | "notion"
   | "linear"
@@ -51,6 +55,14 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogItem[] = [
     supportsOAuthAccountChooser: true,
     supportsDirectAction: true,
     actionLabel: "Send Email",
+  },
+  {
+    id: "email",
+    name: "Email (SMTP / IMAP)",
+    category: "Messaging",
+    description: "Connect any SMTP/IMAP mail server using native TLS/STARTTLS credentials for sending and reading mail.",
+    supportsDirectAction: true,
+    actionLabel: "Verify & Send",
   },
   {
     id: "whatsapp",
@@ -159,6 +171,14 @@ export const CONNECTOR_CATALOG: readonly ConnectorCatalogItem[] = [
     actionLabel: "Send Event",
   },
   {
+    id: "webhook",
+    name: "Signed Webhook Plugin",
+    category: "Developer",
+    description: "SSRF-guarded REST/webhook endpoint with HMAC-SHA256 X-Thryvexa-Signature signing.",
+    supportsDirectAction: true,
+    actionLabel: "Send Signed Request",
+  },
+  {
     id: "custom",
     name: "Custom HTTPS Webhook",
     category: "Developer",
@@ -223,13 +243,18 @@ type ConnectorSecrets = {
   apiKey?: string;
   token?: string;
   appPassword?: string;
+  password?: string;
+  username?: string;
   webhookUrl?: string;
+  signingSecret?: string;
   accessToken?: string;
   refreshToken?: string;
   expiresAt?: number;
   clientId?: string;
   clientSecret?: string;
   phoneNumberId?: string;
+  wabaId?: string;
+  appSecret?: string;
   accountSid?: string;
   authToken?: string;
   fromNumber?: string;
@@ -679,6 +704,20 @@ export async function connectUserConnector(
     service?: string;
     envName?: string;
     autoSendInChat?: boolean;
+    smtpHost?: string;
+    smtpPort?: number;
+    smtpSecure?: "tls" | "starttls" | "plain";
+    imapHost?: string;
+    imapPort?: number;
+    imapSecure?: "tls" | "starttls" | "plain";
+    username?: string;
+    password?: string;
+    signingSecret?: string;
+    wabaId?: string;
+    appSecret?: string;
+    apiBaseUrl?: string;
+    allowLocalhost?: boolean;
+    rejectUnauthorized?: boolean;
   },
 ) {
   let accountEmail = sanitizeHeaderValue(input.accountEmail ?? "");
@@ -686,8 +725,70 @@ export async function connectUserConnector(
   let authMethod = input.authMethod?.trim() || "api_key";
   const secrets: ConnectorSecrets = {};
   const config: Record<string, unknown> = {};
+  if (input.allowLocalhost !== undefined) config.allowLocalhost = Boolean(input.allowLocalhost);
+  if (input.rejectUnauthorized !== undefined) config.rejectUnauthorized = Boolean(input.rejectUnauthorized);
+  if (input.apiBaseUrl?.trim()) {
+    config.apiBaseUrl = await validateMcpEndpointUrl(input.apiBaseUrl, {
+      allowLocalhost: Boolean(input.allowLocalhost),
+    });
+  }
 
   switch (input.connectorId) {
+    case "email": {
+      authMethod = "smtp_imap";
+      const username = sanitizeHeaderValue(input.username || accountEmail || "");
+      const password = (input.password || input.appPassword || "").trim();
+      const smtpHost = sanitizeHeaderValue(input.smtpHost || "");
+      const imapHost = sanitizeHeaderValue(input.imapHost || "");
+      if (!username || !password || (!smtpHost && !imapHost)) {
+        throw new Error("Provide email username/address, password, and at least an SMTP or IMAP host.");
+      }
+      const smtpPort = Number(input.smtpPort) || (input.smtpSecure === "tls" ? 465 : 587);
+      const imapPort = Number(input.imapPort) || (input.imapSecure === "plain" ? 143 : 993);
+
+      if (smtpHost) {
+        const verified = await sendSmtpEmail({
+          host: smtpHost,
+          port: smtpPort,
+          secure: input.smtpSecure,
+          allowLocalhost: input.allowLocalhost,
+          rejectUnauthorized: input.rejectUnauthorized,
+          username,
+          password,
+          from: accountEmail || username,
+          to: accountEmail || username,
+          subject: "verify",
+          body: "verify",
+          verifyOnly: true,
+        });
+        config.smtpHost = smtpHost;
+        config.smtpPort = smtpPort;
+        if (input.smtpSecure) config.smtpSecure = input.smtpSecure;
+        config.note = verified.detail;
+      }
+      if (imapHost) {
+        if (!smtpHost) {
+          await listImapFolders({
+            host: imapHost,
+            port: imapPort,
+            secure: input.imapSecure,
+            allowLocalhost: input.allowLocalhost,
+            rejectUnauthorized: input.rejectUnauthorized,
+            username,
+            password,
+          });
+        }
+        config.imapHost = imapHost;
+        config.imapPort = imapPort;
+        if (input.imapSecure) config.imapSecure = input.imapSecure;
+      }
+
+      accountEmail = accountEmail || username;
+      accountLabel = `${accountEmail} (${smtpHost || imapHost})`;
+      secrets.username = username;
+      secrets.password = password;
+      break;
+    }
     case "gmail": {
       if (authMethod === "smtp_app_password" || input.appPassword?.trim()) {
         authMethod = "smtp_app_password";
@@ -768,7 +869,10 @@ export async function connectUserConnector(
           : `WhatsApp (${data.display_phone_number || phoneId})`;
         secrets.phoneNumberId = phoneId;
         secrets.accessToken = tok;
+        if (input.wabaId?.trim()) secrets.wabaId = input.wabaId.trim();
+        if (input.appSecret?.trim()) secrets.appSecret = input.appSecret.trim();
         config.phoneNumberId = phoneId;
+        if (input.wabaId?.trim()) config.wabaId = input.wabaId.trim();
       }
       break;
     }
@@ -967,10 +1071,15 @@ export async function connectUserConnector(
       break;
     }
 
+    case "webhook":
     case "custom": {
-      const hook = await validatePublicConnectorUrl(input.webhookUrl || "");
+      const hook = await validateMcpEndpointUrl(input.webhookUrl || "", {
+        allowLocalhost: Boolean(input.allowLocalhost),
+      });
       secrets.webhookUrl = hook;
       if (input.token?.trim()) secrets.token = input.token.trim();
+      if (input.signingSecret?.trim()) secrets.signingSecret = input.signingSecret.trim();
+      config.webhookUrl = hook;
       accountLabel = new URL(hook).hostname;
       break;
     }
@@ -1250,7 +1359,35 @@ export async function executeConnectorAction(
     return { ok: true, detail: "Loaded Vercel projects.", data: json };
   }
 
-  if (input.connectorId === "custom" && secrets.webhookUrl) {
+  if (input.connectorId === "email") {
+    let cfg: Record<string, unknown> = {};
+    try {
+      cfg = JSON.parse(row.config_json || "{}") as Record<string, unknown>;
+    } catch {
+      cfg = {};
+    }
+    const host = String(cfg.smtpHost ?? "").trim();
+    const port = Number(cfg.smtpPort ?? 465);
+    if (!host || !secrets.username || !secrets.password) {
+      throw new Error("SMTP host and credentials are required to send email.");
+    }
+    const sent = await sendSmtpEmail({
+      host,
+      port,
+      secure: cfg.smtpSecure as "tls" | "starttls" | "plain" | undefined,
+      allowLocalhost: cfg.allowLocalhost as boolean | undefined,
+      rejectUnauthorized: cfg.rejectUnauthorized as boolean | undefined,
+      username: secrets.username,
+      password: secrets.password,
+      from: row.account_email || secrets.username,
+      to: input.to || row.account_email || secrets.username,
+      subject: input.subject || "Message from THRYVEXA",
+      body: input.message || "THRYVEXA SMTP verification message",
+    });
+    return { ok: true, detail: sent.detail, data: sent };
+  }
+
+  if ((input.connectorId === "custom" || input.connectorId === "webhook") && secrets.webhookUrl) {
     const res = await fetch(secrets.webhookUrl, {
       method: "POST",
       headers: {
@@ -1272,4 +1409,84 @@ export async function executeConnectorAction(
 
 function listOk(res: Response): boolean {
   return res.ok;
+}
+
+const PLUGIN_TO_CONNECTOR_IDS: Record<string, readonly string[]> = {
+  whatsapp: ["whatsapp"],
+  email: ["email", "gmail"],
+  slack: ["slack"],
+  github: ["github"],
+  webhook: ["webhook", "custom"],
+};
+
+export interface PluginConnectorResolution {
+  connected: boolean;
+  connectorId: string | null;
+  authMethod: string;
+  accountEmail: string;
+  accountLabel: string;
+  credentials: Record<string, unknown>;
+  config: Record<string, unknown>;
+}
+
+/**
+ * Loads decrypted vault credentials and non-secret config for a Plugin SDK adapter
+ * from `ide_user_connectors` (refreshing Google OAuth tokens automatically when needed).
+ */
+export async function getConnectorCredentialsForPlugin(
+  sql: ConnectorSql,
+  userId: string,
+  pluginId: string,
+): Promise<PluginConnectorResolution> {
+  const candidates = PLUGIN_TO_CONNECTOR_IDS[pluginId] ?? [pluginId];
+  let chosen: ConnectorRow | null = null;
+
+  for (const cid of candidates) {
+    const row = await getRow(sql, userId, cid);
+    if (row && row.status === "connected") {
+      chosen = row;
+      break;
+    }
+    if (!chosen && row) chosen = row;
+  }
+
+  if (!chosen) {
+    return {
+      connected: false,
+      connectorId: null,
+      authMethod: "none",
+      accountEmail: "",
+      accountLabel: "",
+      credentials: {},
+      config: {},
+    };
+  }
+
+  let secrets = decryptVaultJson<ConnectorSecrets>(chosen.encrypted_secrets) ?? {};
+  if (chosen.connector_id === "gmail" && chosen.auth_method === "oauth2" && chosen.status === "connected") {
+    const fresh = await ensureFreshGoogleAccessToken(sql, userId, "gmail").catch(() => null);
+    if (fresh?.accessToken) {
+      secrets = { ...secrets, accessToken: fresh.accessToken };
+    }
+  }
+
+  let parsedConfig: Record<string, unknown> = {};
+  try {
+    const rawCfg = JSON.parse(chosen.config_json || "{}") as unknown;
+    if (rawCfg && typeof rawCfg === "object" && !Array.isArray(rawCfg)) {
+      parsedConfig = rawCfg as Record<string, unknown>;
+    }
+  } catch {
+    parsedConfig = {};
+  }
+
+  return {
+    connected: chosen.status === "connected",
+    connectorId: chosen.connector_id,
+    authMethod: chosen.auth_method || "none",
+    accountEmail: chosen.account_email || "",
+    accountLabel: chosen.account_label || "",
+    credentials: secrets as Record<string, unknown>,
+    config: parsedConfig,
+  };
 }
