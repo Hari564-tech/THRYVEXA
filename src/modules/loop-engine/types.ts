@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SpecializedAgentId } from "../agents/types.ts";
+import type { AgentsInstructionSet } from "../shared/contracts.ts";
 
 export const LOOP_PHASES = [
   "CREATED",
@@ -125,6 +126,8 @@ export interface LoopContextSnapshot {
   techStack: string[];
   fileHashes: Record<string, string>;
   summaryMarkdown: string;
+  agentsInstructions?: AgentsInstructionSet;
+  activeSkillSlugs?: string[];
   stale: boolean;
   createdAt: string;
 }

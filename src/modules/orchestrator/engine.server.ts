@@ -1,20 +1,37 @@
-import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync } from "node:fs";
+import { z } from "zod";
+import {
+  detectBlueprintFromInstruction,
+  formatBlueprintPromptBlock,
+  validateGeneratedProjectSecurity,
+} from "../agent-runtime/scaffolder-guard.server.ts";
 import { findSpecializedAgent, SPECIALIZED_AGENTS } from "../agents/catalog.ts";
 import { AgentIdSchema, type SpecializedAgentId } from "../agents/types.ts";
 import { listWorkspaceTree, readWorkspaceFile } from "../file-system/workspace-reader.server.ts";
 import { writeWorkspaceFileMutation } from "../file-system/workspace-writer.server.ts";
-import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
-import type { RoutingMode } from "../model-gateway/types.ts";
+import {
+  executeGatewayCompletion,
+  type GatewayKeys,
+  type GatewayUserSettingsLike,
+} from "../model-gateway/executor.server.ts";
+import type { FallbackPolicy, RoutingMode } from "../model-gateway/types.ts";
 import {
   indexWorkspaceProject,
   listIndexedFiles,
   retrieveScopedContext,
 } from "../project-context/context.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
+import {
+  computeApprovalArtifactHash,
+  createApprovalRequest,
+} from "../security/approvals.server.ts";
 import { redactSecrets } from "../security/redact.ts";
-import { runRestrictedCommand } from "../terminal/runner.server.ts";
+import { loadWorkspaceAgentsInstructions } from "../skills/agents-md.server.ts";
+import { getSkillRegistry } from "../skills/registry.server.ts";
+import {
+  runProjectVerification,
+  type ProjectVerificationReport,
+} from "../verifier/project-verifier.server.ts";
 import { isBudgetExhausted, scheduleReadyTasks, validateTaskGraph } from "./dag.ts";
 import {
   appendExecutionEvent,
@@ -38,6 +55,7 @@ export interface StreamEvent {
     | "task.completed"
     | "task.approval_required"
     | "task.failed"
+    | "run.verified"
     | "run.paused"
     | "run.completed"
     | "run.failed"
@@ -45,6 +63,7 @@ export interface StreamEvent {
   runId: string;
   event?: ExecutionEventRecord;
   snapshot?: AgentRunSnapshot;
+  verificationReport?: ProjectVerificationReport;
   detail?: string;
 }
 
@@ -54,7 +73,10 @@ export interface OrchestrateOptions {
   instruction: string;
   routingMode: RoutingMode;
   preferredModelId?: string;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
   roleModels?: Partial<Record<string, string>>;
+  taskModels?: Partial<Record<string, string>>;
   activeFilePath?: string;
   keys: GatewayKeys;
   workspaceRoot?: string;
@@ -67,9 +89,30 @@ export interface OrchestrateOptions {
   taskTimeoutMs?: number;
 }
 
+const PlannerTaskSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(4000).optional(),
+  assignedAgent: AgentIdSchema,
+  modelId: z.string().trim().max(140).nullable().optional(),
+  dependsOn: z.array(z.string().trim().min(1)).max(10).optional().default([]),
+  writePaths: z.array(z.string().trim().min(1)).max(12).optional().default([]),
+});
+
+const PlannerOutputSchema = z.object({
+  complexity: z.enum(["low", "medium", "high"]).optional().default("medium"),
+  planSummary: z.string().trim().min(1).max(1000).optional(),
+  tasks: z.array(PlannerTaskSchema).min(1, "Planner must emit at least one task.").max(10),
+});
+
 const APPROVAL_KEYWORDS = /\b(deploy|push|publish|npm install|delete|drop table|migrate production)\b/i;
 
-function taskRequiresHumanApproval(agentId: SpecializedAgentId, title: string, desc: string, writePaths: string[]): boolean {
+function taskRequiresHumanApproval(
+  agentId: SpecializedAgentId,
+  title: string,
+  desc: string,
+  writePaths: string[],
+): boolean {
   if (agentId === "devops") return true;
   if (APPROVAL_KEYWORDS.test(`${title} ${desc}`)) return true;
   return writePaths.some((p) => /\.(env|git)|migrations|vercel\.json/i.test(p));
@@ -121,141 +164,177 @@ function extractJsonPayload(raw: string): Record<string, unknown> | null {
   }
 }
 
-function normalizePlannedTasks(
+function buildValidatedPlanTasks(
   runId: string,
-  parsed: Record<string, unknown> | null,
+  rawText: string,
   instruction: string,
-): (TaskNode & { requiresApproval: boolean })[] {
-  const rawTasks = Array.isArray(parsed?.tasks) ? parsed.tasks : [];
+  taskModels?: Partial<Record<string, string>>,
+):
+  | { ok: true; planSummary: string; tasks: (TaskNode & { requiresApproval: boolean })[] }
+  | { ok: false; error: string } {
+  const rawObj = extractJsonPayload(rawText);
+  if (!rawObj) {
+    return { ok: false, error: "Planner output did not contain a valid JSON object." };
+  }
+
+  const parsed = PlannerOutputSchema.safeParse(rawObj);
+  if (!parsed.success) {
+    const issueMsg = parsed.error.issues
+      .slice(0, 4)
+      .map((iss) => `${iss.path.join(".") || "root"}: ${iss.message}`)
+      .join("; ");
+    return { ok: false, error: `Planner JSON failed schema validation: ${issueMsg}` };
+  }
+
   const idMap = new Map<string, string>();
+  const rawTaskIds = parsed.data.tasks.map((t) => t.id);
+  const seenRawIds = new Set<string>();
+  for (let i = 0; i < parsed.data.tasks.length; i += 1) {
+    const rawId = rawTaskIds[i];
+    if (seenRawIds.has(rawId)) {
+      return { ok: false, error: `Duplicate task id "${rawId}" in planner output.` };
+    }
+    seenRawIds.add(rawId);
+    idMap.set(rawId, `${runId}_task_${i + 1}`);
+  }
 
-  const draft: {
-    rawId: string;
-    id: string;
-    title: string;
-    description: string;
-    assignedAgent: SpecializedAgentId;
-    rawDeps: string[];
-    writePaths: string[];
-  }[] = [];
+  const tasks: (TaskNode & { requiresApproval: boolean })[] = [];
+  for (let i = 0; i < parsed.data.tasks.length; i += 1) {
+    const item = parsed.data.tasks[i];
+    const mappedId = idMap.get(item.id)!;
+    const mappedDeps: string[] = [];
+    for (const depRaw of item.dependsOn) {
+      const targetDep = idMap.get(depRaw);
+      if (!targetDep) {
+        return {
+          ok: false,
+          error: `Task "${item.id}" references unknown dependency "${depRaw}".`,
+        };
+      }
+      if (targetDep === mappedId) {
+        return {
+          ok: false,
+          error: `Task "${item.id}" cannot depend on itself.`,
+        };
+      }
+      mappedDeps.push(targetDep);
+    }
 
-  for (let i = 0; i < rawTasks.length && i < 10; i++) {
-    const item = rawTasks[i];
-    if (!item || typeof item !== "object") continue;
-    const obj = item as Record<string, unknown>;
-    const rawId = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `t${i + 1}`;
-    const realId = `${runId}_task_${i + 1}`;
-    idMap.set(rawId, realId);
+    const description = item.description?.trim() || instruction.slice(0, 500);
+    const writePaths = item.writePaths.slice(0, 10);
+    const overrideModel = taskModels?.[item.id]?.trim() || taskModels?.[mappedId]?.trim() || null;
+    const modelId = overrideModel || item.modelId?.trim() || null;
 
-    const candidateAgent = typeof obj.assignedAgent === "string" ? obj.assignedAgent.trim() : "architect";
-    const parsedAgent = AgentIdSchema.safeParse(candidateAgent);
-    const assignedAgent: SpecializedAgentId = parsedAgent.success ? parsedAgent.data : "backend";
-
-    const rawDeps = Array.isArray(obj.dependsOn)
-      ? obj.dependsOn.filter((d): d is string => typeof d === "string")
-      : [];
-    const writePaths = Array.isArray(obj.writePaths)
-      ? obj.writePaths.filter((p): p is string => typeof p === "string").slice(0, 8)
-      : [];
-
-    draft.push({
-      rawId,
-      id: realId,
-      title: typeof obj.title === "string" && obj.title.trim() ? obj.title.trim().slice(0, 180) : `Task ${i + 1}`,
-      description:
-        typeof obj.description === "string" && obj.description.trim()
-          ? obj.description.trim().slice(0, 2000)
-          : instruction.slice(0, 500),
-      assignedAgent,
-      rawDeps,
+    tasks.push({
+      id: mappedId,
+      title: item.title.slice(0, 180),
+      description,
+      assignedAgent: item.assignedAgent,
+      modelId,
+      dependsOn: mappedDeps,
       writePaths,
-    });
-  }
-
-  if (draft.length === 0) {
-    const t1 = `${runId}_task_1`;
-    const t2 = `${runId}_task_2`;
-    const t3 = `${runId}_task_3`;
-    return [
-      {
-        id: t1,
-        title: "Analyze requirements & codebase architecture",
-        description: `Assess project context and plan implementation for: ${instruction}`,
-        assignedAgent: "architect",
-        dependsOn: [],
-        writePaths: ["docs/plan.md"],
-        verificationStage: "planned",
-        status: "pending",
-        iterationCount: 0,
-        maxIterations: 4,
-        worktreeBranch: null,
-        error: null,
-        requiresApproval: false,
-      },
-      {
-        id: t2,
-        title: "Implement modular feature changes",
-        description: `Produce concrete implementation steps, code changes, and API wiring for: ${instruction}`,
-        assignedAgent: "backend",
-        dependsOn: [t1],
-        writePaths: ["src/modules/"],
-        verificationStage: "planned",
-        status: "pending",
-        iterationCount: 0,
-        maxIterations: 5,
-        worktreeBranch: null,
-        error: null,
-        requiresApproval: false,
-      },
-      {
-        id: t3,
-        title: "Verify security, tests, and code quality",
-        description: `Review edge cases, tests, and security constraints for: ${instruction}`,
-        assignedAgent: "code-review",
-        dependsOn: [t2],
-        writePaths: [],
-        verificationStage: "planned",
-        status: "pending",
-        iterationCount: 0,
-        maxIterations: 4,
-        worktreeBranch: null,
-        error: null,
-        requiresApproval: false,
-      },
-    ];
-  }
-
-  const tasks: (TaskNode & { requiresApproval: boolean })[] = draft.map((d) => {
-    const dependsOn = d.rawDeps
-      .map((dep) => idMap.get(dep))
-      .filter((mapped): mapped is string => Boolean(mapped) && mapped !== d.id);
-    const requiresApproval = taskRequiresHumanApproval(d.assignedAgent, d.title, d.description, d.writePaths);
-    return {
-      id: d.id,
-      title: d.title,
-      description: d.description,
-      assignedAgent: d.assignedAgent,
-      dependsOn,
-      writePaths: d.writePaths,
       verificationStage: "planned",
       status: "pending",
       iterationCount: 0,
       maxIterations: 5,
       worktreeBranch: null,
       error: null,
-      requiresApproval,
-    };
-  });
-
-  // Guarantee acyclic DAG; if model returned a cycle, drop cyclic back-edges cleanly
-  const check = validateTaskGraph(tasks);
-  if (!check.valid) {
-    return tasks.map((t, idx) => ({
-      ...t,
-      dependsOn: idx === 0 ? [] : [tasks[idx - 1].id],
-    }));
+      requiresApproval: taskRequiresHumanApproval(item.assignedAgent, item.title, description, writePaths),
+    });
   }
-  return tasks;
+
+  const graphCheck = validateTaskGraph(tasks);
+  if (!graphCheck.valid) {
+    return { ok: false, error: `Planner task graph invalid: ${graphCheck.errors.join("; ")}` };
+  }
+
+  return {
+    ok: true,
+    planSummary: parsed.data.planSummary?.trim() || "Supervisor generated execution DAG.",
+    tasks,
+  };
+}
+
+async function failRunDuringPlanning(params: {
+  runId: string;
+  projectId: string;
+  userId: string;
+  usedIterations: number;
+  usedTokens?: number;
+  estimatedCostUsd?: number;
+  errDetail: string;
+  payload?: Record<string, unknown>;
+  sql?: SqlClient;
+  emit: (ev: StreamEvent) => void;
+}): Promise<AgentRunSnapshot> {
+  const safeDetail = redactSecrets(params.errDetail).slice(0, 1000);
+  const failEv = await appendExecutionEvent(
+    {
+      runId: params.runId,
+      projectId: params.projectId,
+      agentId: "supervisor",
+      eventType: "run.failed",
+      summary: `Supervisor aborted: ${safeDetail}`,
+      payload: params.payload ?? {},
+    },
+    params.sql,
+  );
+  await updateRunState(
+    params.runId,
+    {
+      status: "failed",
+      usedIterations: params.usedIterations,
+      ...(params.usedTokens !== undefined ? { usedTokens: params.usedTokens } : {}),
+      ...(params.estimatedCostUsd !== undefined ? { estimatedCostUsd: params.estimatedCostUsd } : {}),
+      errorMessage: safeDetail,
+      completed: true,
+    },
+    params.sql,
+  );
+  const failedSnap = await getRunSnapshotForUser(params.userId, params.runId, params.sql);
+  params.emit({
+    type: "run.failed",
+    runId: params.runId,
+    event: failEv,
+    snapshot: failedSnap,
+    detail: safeDetail,
+  });
+  return failedSnap;
+}
+
+async function loadWorkspaceSkillsAndAgentsContext(
+  workspaceRoot: string,
+  userId: string,
+  instruction: string,
+  sql?: SqlClient,
+): Promise<{ agentsBlock: string; skillsBlock: string; blueprintBlock: string }> {
+  const agentsInstructions = loadWorkspaceAgentsInstructions(workspaceRoot);
+  const registry = getSkillRegistry({ workspaceRoot });
+  const activeSkills = await registry
+    .listSkills({ userId, enabledOnly: true, sqlOverride: sql })
+    .catch(() => []);
+  const lower = instruction.toLowerCase();
+  const matchedSkills = activeSkills
+    .filter(
+      (s) =>
+        s.triggers.some((t) => lower.includes(t.toLowerCase())) ||
+        s.tags.some((t) => lower.includes(t.toLowerCase())),
+    )
+    .slice(0, 3);
+  const selectedSkills = matchedSkills.length > 0 ? matchedSkills : activeSkills.slice(0, 2);
+  const skillsBlock =
+    selectedSkills.length > 0
+      ? `ACTIVE SKILLS:\n${selectedSkills
+          .map((s) => `### ${s.name} (${s.slug} v${s.version})\n${s.instructions.slice(0, 2000)}`)
+          .join("\n\n")}`
+      : "";
+  const blueprint = detectBlueprintFromInstruction(instruction);
+  const blueprintBlock = blueprint ? formatBlueprintPromptBlock(blueprint) : "";
+  return {
+    agentsBlock: agentsInstructions.wrappedPromptBlock,
+    skillsBlock,
+    blueprintBlock,
+  };
 }
 
 export async function startAutonomousOrchestration(opts: OrchestrateOptions): Promise<AgentRunSnapshot> {
@@ -282,7 +361,7 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
       projectId: opts.projectId,
       agentId: "supervisor",
       eventType: "run.planning",
-      summary: "Supervisor analyzing goal and workspace context to decompose into an acyclic task DAG.",
+      summary: "Supervisor analyzing goal, AGENTS.md, active skills, and workspace context to decompose into an acyclic task DAG.",
     },
     sql,
   );
@@ -297,20 +376,31 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
   } catch {
     /* indexing failure must not block planning */
   }
-  const scoped = await retrieveScopedContext({
-    userId: opts.user.id,
-    projectId: opts.projectId,
-    query: opts.instruction,
-    agentScopes: supervisor.memoryScope,
-    sqlOverride: sql,
-  }).catch(() => ({ contextBlock: "" }));
+
+  const [scoped, wsMeta] = await Promise.all([
+    retrieveScopedContext({
+      userId: opts.user.id,
+      projectId: opts.projectId,
+      query: opts.instruction,
+      agentScopes: supervisor.memoryScope,
+      sqlOverride: sql,
+    }).catch(() => ({ contextBlock: "" })),
+    loadWorkspaceSkillsAndAgentsContext(workspaceRoot, opts.user.id, opts.instruction, sql),
+  ]);
+
   const contextDigest = [
     summarizeWorkspaceContext(workspaceRoot, opts.activeFilePath),
     scoped.contextBlock,
+    wsMeta.agentsBlock,
+    wsMeta.skillsBlock,
+    wsMeta.blueprintBlock,
   ]
     .filter(Boolean)
     .join("\n\n");
   const agentList = SPECIALIZED_AGENTS.map((a) => `${a.id} (${a.role})`).join(", ");
+
+  const plannerSchemaPrompt =
+    `{"complexity":"low"|"medium"|"high","planSummary":"string","tasks":[{"id":"t1","title":"short title","description":"detailed task instructions","assignedAgent":"agent-id","dependsOn":[],"writePaths":["path/file.ts"]}]}`;
 
   const startedPlanAt = Date.now();
   const supervisorReply = await executeGatewayCompletion({
@@ -321,7 +411,7 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
           supervisor.systemPrompt,
           `Available specialized agent ids: ${agentList}.`,
           "Return ONLY valid JSON (no markdown fences) with shape:",
-          `{"complexity":"low"|"medium"|"high","planSummary":"string","tasks":[{"id":"t1","title":"short title","description":"detailed task instructions","assignedAgent":"agent-id","dependsOn":[],"writePaths":["path/file.ts"]}]}`,
+          plannerSchemaPrompt,
         ].join("\n\n"),
       },
       {
@@ -330,13 +420,21 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
       },
     ],
     mode: opts.routingMode,
-    preferredModelId: opts.preferredModelId ?? (opts.roleModels?.supervisor?.trim() || undefined),
+    preferredModelId: opts.preferredModelId,
+    roleId: "supervisor",
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings ?? (opts.roleModels ? { preferences: { roleModels: opts.roleModels } } : null),
+    userId: opts.user.id,
     taskComplexity: "medium",
     keys: opts.keys,
     maxTokens: 3200,
     temperature: 0.2,
     fetchImpl: opts.fetchImpl,
   });
+
+  let totalPlanTokens = supervisorReply.promptTokens + supervisorReply.completionTokens;
+  let totalPlanCost = supervisorReply.estimatedCostUsd;
+  let planIterations = 1;
 
   if (supervisorReply.ok) {
     await recordAgentModelUsage(
@@ -353,50 +451,113 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
       },
       sql,
     );
+  } else {
+    return failRunDuringPlanning({
+      runId: run.id,
+      projectId: opts.projectId,
+      userId: opts.user.id,
+      usedIterations: planIterations,
+      errDetail:
+        supervisorReply.error ||
+        "THRYVEXA AI is not configured yet. Connect an AI provider or local Ollama model to start generating code.",
+      payload: { provider: supervisorReply.provider, model: supervisorReply.model },
+      sql,
+      emit,
+    });
   }
 
-  if (!supervisorReply.ok) {
-    const errDetail = redactSecrets(
-      supervisorReply.error ||
-        "THRYVEXA AI is not configured yet. Connect an AI provider or local Ollama model to start generating code.",
-    );
-    const failEv = await appendExecutionEvent(
-      {
+  let validation = buildValidatedPlanTasks(run.id, supervisorReply.text, opts.instruction, opts.taskModels);
+
+  // Single structured JSON repair retry if initial planner output fails schema or DAG validation
+  if (!validation.ok) {
+    const repairStartedAt = Date.now();
+    planIterations += 1;
+    const repairReply = await executeGatewayCompletion({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "You repair malformed planner JSON into a valid acyclic task DAG.",
+            `Allowed assignedAgent values: ${SPECIALIZED_AGENTS.map((a) => a.id).join(", ")}.`,
+            "Return ONLY valid JSON matching:",
+            plannerSchemaPrompt,
+          ].join("\n\n"),
+        },
+        {
+          role: "user",
+          content: [
+            `Goal: ${opts.instruction}`,
+            `Validation error: ${validation.error}`,
+            `Malformed planner output:\n${redactSecrets(supervisorReply.text).slice(0, 3000)}`,
+          ].join("\n\n"),
+        },
+      ],
+      mode: opts.routingMode,
+      preferredModelId: opts.preferredModelId,
+      roleId: "supervisor",
+      fallbackPolicy: opts.fallbackPolicy,
+      userSettings: opts.userSettings ?? (opts.roleModels ? { preferences: { roleModels: opts.roleModels } } : null),
+      userId: opts.user.id,
+      taskComplexity: "medium",
+      keys: opts.keys,
+      maxTokens: 2800,
+      temperature: 0.1,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    totalPlanTokens += repairReply.promptTokens + repairReply.completionTokens;
+    totalPlanCost += repairReply.estimatedCostUsd;
+
+    if (repairReply.ok) {
+      await recordAgentModelUsage(
+        {
+          userId: opts.user.id,
+          projectId: opts.projectId,
+          runId: run.id,
+          provider: repairReply.provider,
+          modelId: repairReply.model,
+          promptTokens: repairReply.promptTokens,
+          completionTokens: repairReply.completionTokens,
+          estimatedCostUsd: repairReply.estimatedCostUsd,
+          latencyMs: Date.now() - repairStartedAt,
+        },
+        sql,
+      );
+      validation = buildValidatedPlanTasks(run.id, repairReply.text, opts.instruction, opts.taskModels);
+    } else {
+      return failRunDuringPlanning({
         runId: run.id,
         projectId: opts.projectId,
-        agentId: "supervisor",
-        eventType: "run.failed",
-        summary: `Supervisor aborted: ${errDetail}`,
-        payload: {
-          provider: supervisorReply.provider,
-          model: supervisorReply.model,
-        },
-      },
-      sql,
-    );
-    await updateRunState(
-      run.id,
-      {
-        status: "failed",
-        usedIterations: 1,
-        errorMessage: errDetail,
-        completed: true,
-      },
-      sql,
-    );
-    const failedSnap = await getRunSnapshotForUser(opts.user.id, run.id, sql);
-    emit({ type: "run.failed", runId: run.id, event: failEv, snapshot: failedSnap, detail: errDetail });
-    return failedSnap;
+        userId: opts.user.id,
+        usedIterations: planIterations,
+        usedTokens: totalPlanTokens,
+        estimatedCostUsd: totalPlanCost,
+        errDetail: `Planner output failed validation (${validation.error}) and JSON repair call failed: ${repairReply.error || "unknown error"}`,
+        payload: { provider: repairReply.provider, model: repairReply.model },
+        sql,
+        emit,
+      });
+    }
   }
 
-  const parsedPlan = extractJsonPayload(supervisorReply.text);
-  const plannedTasks = normalizePlannedTasks(run.id, parsedPlan, opts.instruction);
-  const savedTasks = await savePlannedTasks(run.id, opts.projectId, plannedTasks, sql);
+  if (!validation.ok) {
+    return failRunDuringPlanning({
+      runId: run.id,
+      projectId: opts.projectId,
+      userId: opts.user.id,
+      usedIterations: planIterations,
+      usedTokens: totalPlanTokens,
+      estimatedCostUsd: totalPlanCost,
+      errDetail: `Planner failed schema validation after repair retry: ${validation.error}`,
+      payload: { provider: supervisorReply.provider, model: supervisorReply.model },
+      sql,
+      emit,
+    });
+  }
 
-  const planSummary =
-    typeof parsedPlan?.planSummary === "string" && parsedPlan.planSummary.trim()
-      ? redactSecrets(parsedPlan.planSummary.trim())
-      : "Supervisor generated execution DAG.";
+  const plannedTasks = validation.tasks;
+  const savedTasks = await savePlannedTasks(run.id, opts.projectId, plannedTasks, sql);
+  const planSummary = redactSecrets(validation.planSummary);
 
   const plannedEv = await appendExecutionEvent(
     {
@@ -408,7 +569,7 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
       payload: {
         provider: supervisorReply.provider,
         model: supervisorReply.model,
-        usedTokens: supervisorReply.promptTokens + supervisorReply.completionTokens,
+        usedTokens: totalPlanTokens,
       },
     },
     sql,
@@ -418,9 +579,9 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
     run.id,
     {
       status: opts.autoExecute === false ? "paused" : "running",
-      usedIterations: 1,
-      usedTokens: supervisorReply.promptTokens + supervisorReply.completionTokens,
-      estimatedCostUsd: supervisorReply.estimatedCostUsd,
+      usedIterations: planIterations,
+      usedTokens: totalPlanTokens,
+      estimatedCostUsd: totalPlanCost,
     },
     sql,
   );
@@ -432,14 +593,16 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
     return snapshot;
   }
 
-  // Propagate runtime approval flags across saved tasks
   const approvalMap = new Map(plannedTasks.map((t) => [t.id, t.requiresApproval]));
   snapshot = await continueAutonomousExecution({
     runId: run.id,
     userId: opts.user.id,
     keys: opts.keys,
     preferredModelId: opts.preferredModelId,
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings,
     roleModels: opts.roleModels,
+    taskModels: opts.taskModels,
     workspaceRoot,
     sqlOverride: sql,
     fetchImpl: opts.fetchImpl,
@@ -455,12 +618,38 @@ export async function startAutonomousOrchestration(opts: OrchestrateOptions): Pr
   return snapshot;
 }
 
+export async function planOrchestratorRun(
+  opts: Partial<OrchestrateOptions> & {
+    userId?: string;
+    goal?: string;
+    userInstruction?: string;
+    sql?: SqlClient;
+    projectId: string;
+    keys: GatewayKeys;
+  },
+): Promise<AgentRunSnapshot> {
+  const user = opts.user ?? { id: opts.userId ?? "" };
+  return startAutonomousOrchestration({
+    ...opts,
+    user,
+    projectId: opts.projectId,
+    instruction: opts.instruction ?? opts.userInstruction ?? opts.goal ?? "",
+    routingMode: opts.routingMode ?? "smart",
+    keys: opts.keys,
+    sqlOverride: opts.sqlOverride ?? opts.sql,
+    autoExecute: opts.autoExecute ?? false,
+  });
+}
+
 export async function continueAutonomousExecution(opts: {
   runId: string;
   userId: string;
   keys: GatewayKeys;
   preferredModelId?: string;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
   roleModels?: Partial<Record<string, string>>;
+  taskModels?: Partial<Record<string, string>>;
   workspaceRoot?: string;
   sqlOverride?: SqlClient;
   fetchImpl?: typeof fetch;
@@ -492,13 +681,25 @@ export async function continueAutonomousExecution(opts: {
 
   const tasks: PersistedTaskRecord[] = snapshot.tasks.map((t) => ({
     ...t,
+    modelId: opts.taskModels?.[t.id]?.trim() || t.modelId || null,
     requiresApproval:
       reqApprovalSet.has(t.id) ||
       t.status === "awaiting_approval" ||
       (!approvedSet.has(t.id) && taskRequiresHumanApproval(t.assignedAgent, t.title, t.description, t.writePaths)),
   }));
 
+  const wsMeta = await loadWorkspaceSkillsAndAgentsContext(
+    workspaceRoot,
+    opts.userId,
+    run.userInstruction,
+    sql,
+  );
+  const mergedSettings: GatewayUserSettingsLike | null =
+    opts.userSettings ?? (opts.roleModels ? { preferences: { roleModels: opts.roleModels } } : null);
+
   await updateRunState(run.id, { status: "running" }, sql);
+
+  const writtenAnyFiles: Array<{ path: string; content: string }> = [];
 
   while (true) {
     if (opts.signal?.aborted) {
@@ -546,11 +747,9 @@ export async function continueAutonomousExecution(opts: {
     }
 
     if (runnable.length === 0) {
-      // Remaining tasks might be blocked on failed/awaiting_approval upstream tasks
       break;
     }
 
-    // Separate approval-gated tasks from immediately executable tasks
     const needsApproval = runnable.filter((t) => {
       const full = tasks.find((x) => x.id === t.id);
       return Boolean(full?.requiresApproval && !approvedSet.has(t.id));
@@ -560,6 +759,27 @@ export async function continueAutonomousExecution(opts: {
       const full = tasks.find((x) => x.id === gated.id)!;
       full.status = "awaiting_approval";
       await updateTaskState(full.id, { status: "awaiting_approval" }, sql);
+      const artifactHash = computeApprovalArtifactHash({
+        runId: run.id,
+        taskId: full.id,
+        assignedAgent: full.assignedAgent,
+        writePaths: full.writePaths,
+      });
+      const unifiedApproval = await createApprovalRequest(
+        {
+          userId: opts.userId,
+          projectId: run.projectId,
+          source: "loop_engine",
+          runId: run.id,
+          actionType: `task:${full.assignedAgent}`,
+          authorityLevel: full.assignedAgent === "devops" ? 5 : 4,
+          target: full.writePaths[0] || full.title,
+          payloadPreview: `${full.title}\n${full.description}`.slice(0, 1200),
+          artifactHash,
+        },
+        sql,
+      ).catch(() => null);
+
       const appEv = await appendExecutionEvent(
         {
           runId: run.id,
@@ -568,7 +788,10 @@ export async function continueAutonomousExecution(opts: {
           agentId: full.assignedAgent,
           eventType: "task.approval_required",
           summary: `Human approval required before executing ${full.assignedAgent}: ${full.title}`,
-          payload: { writePaths: full.writePaths },
+          payload: {
+            writePaths: full.writePaths,
+            approvalId: unifiedApproval?.id ?? null,
+          },
         },
         sql,
       );
@@ -582,7 +805,6 @@ export async function continueAutonomousExecution(opts: {
     });
 
     if (readyBatch.length === 0) {
-      // Only approval-gated tasks remain runnable; pause run until human decides
       if (needsApproval.length > 0) {
         await updateRunState(run.id, { status: "awaiting_approval" }, sql);
         snapshot = await getRunSnapshotForUser(opts.userId, run.id, sql);
@@ -612,13 +834,12 @@ export async function continueAutonomousExecution(opts: {
             projectId: run.projectId,
             agentId: task.assignedAgent,
             eventType: "task.started",
-            summary: `${agent.name} started: ${task.title}`,
+            summary: `${agent.name} started: ${task.title}${task.modelId ? ` [${task.modelId}]` : ""}`,
           },
           sql,
         );
         opts.onEvent?.({ type: "task.started", runId: run.id, event: startEv });
 
-        // Gather upstream summaries + readable file excerpts safely
         const upstreamNotes = task.dependsOn
           .map((depId) => {
             const dep = tasks.find((x) => x.id === depId);
@@ -664,7 +885,15 @@ export async function continueAutonomousExecution(opts: {
           messages: [
             {
               role: "system",
-              content: `${agent.systemPrompt}\n\n${toolDirective}`,
+              content: [
+                agent.systemPrompt,
+                wsMeta.agentsBlock,
+                wsMeta.skillsBlock,
+                canProposeFiles ? wsMeta.blueprintBlock : "",
+                toolDirective,
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
             },
             {
               role: "user",
@@ -681,10 +910,12 @@ export async function continueAutonomousExecution(opts: {
             },
           ],
           mode: (agent.defaultRoutingMode || "smart") as RoutingMode,
-          preferredModelId:
-            opts.roleModels?.[task.assignedAgent]?.trim() ||
-            opts.preferredModelId ||
-            agent.preferredModelId,
+          taskModelId: task.modelId,
+          roleId: task.assignedAgent,
+          preferredModelId: opts.preferredModelId || agent.preferredModelId,
+          fallbackPolicy: opts.fallbackPolicy,
+          userSettings: mergedSettings,
+          userId: opts.userId,
           taskComplexity: task.assignedAgent === "architect" || task.assignedAgent === "security" ? "high" : "medium",
           keys: opts.keys,
           maxTokens: canProposeFiles ? 4800 : 2800,
@@ -742,6 +973,7 @@ export async function continueAutonomousExecution(opts: {
 
         if (canProposeFiles && Array.isArray(parsedAction?.files)) {
           const candidates = parsedAction.files.slice(0, 12);
+          const candidateFilesToScan: Array<{ path: string; content: string }> = [];
           for (const item of candidates) {
             if (!item || typeof item !== "object") continue;
             const fileObj = item as { path?: unknown; content?: unknown };
@@ -756,59 +988,57 @@ export async function continueAutonomousExecution(opts: {
               writeErrors.push(`Skipped undeclared write path "${rel}"`);
               continue;
             }
+            candidateFilesToScan.push({ path: rel, content: fileObj.content });
+          }
+
+          const secReport = candidateFilesToScan.length > 0
+            ? validateGeneratedProjectSecurity(candidateFilesToScan)
+            : null;
+          if (secReport && !secReport.ok) {
+            for (const finding of secReport.findings.filter((f) => f.severity !== "medium").slice(0, 5)) {
+              writeErrors.push(`Security guard [${finding.ruleId}] ${finding.file}:${finding.line}: ${finding.message}`);
+            }
+          }
+
+          for (const candidate of candidateFilesToScan) {
             try {
               const mutation = await writeWorkspaceFileMutation({
                 userId: opts.userId,
                 projectId: run.projectId,
                 workspaceRoot,
-                path: rel,
-                content: fileObj.content,
+                path: candidate.path,
+                content: candidate.content,
                 agentId: task.assignedAgent,
                 runId: run.id,
                 taskId: task.id,
                 sqlOverride: sql,
               });
               writtenFiles.push({ path: mutation.file.path, changeSetId: mutation.changeSet.id });
+              writtenAnyFiles.push({ path: mutation.file.path, content: candidate.content });
             } catch (err) {
-              writeErrors.push(redactSecrets(err instanceof Error ? err.message : `Failed writing ${rel}`));
+              writeErrors.push(redactSecrets(err instanceof Error ? err.message : `Failed writing ${candidate.path}`));
             }
           }
         }
 
         let verifyRunSummary = "";
         let verifyPassed: boolean | null = null;
-        if (task.assignedAgent === "testing") {
-          let rawCmd =
+        if (task.assignedAgent === "testing" || task.assignedAgent === "security") {
+          const explicitCmd =
             typeof parsedAction?.verifyCommand === "string" && parsedAction.verifyCommand.trim()
               ? parsedAction.verifyCommand.trim()
-              : "";
-          if (!rawCmd && existsSync(join(workspaceRoot, "package.json"))) {
-            try {
-              const pkg = JSON.parse(readFileSync(join(workspaceRoot, "package.json"), "utf8")) as {
-                scripts?: Record<string, string>;
-              };
-              if (pkg.scripts?.typecheck) rawCmd = "npm run typecheck";
-              else if (pkg.scripts?.test) rawCmd = "npm test";
-            } catch {
-              /* ignore malformed package.json */
-            }
-          }
-          if (rawCmd) {
-            try {
-              const checkRes = await runRestrictedCommand({
-                workspaceRoot,
-                command: rawCmd,
-                timeoutMs: 30_000,
-              });
-              verifyPassed = checkRes.ok;
-              verifyRunSummary = checkRes.ok
-                ? `Verified via \`${rawCmd}\` (${checkRes.durationMs}ms).`
-                : `Verification \`${rawCmd}\` failed: ${redactSecrets(`${checkRes.stderr}\n${checkRes.stdout}`).slice(0, 300)}`;
-            } catch (err) {
-              verifyPassed = false;
-              verifyRunSummary = redactSecrets(err instanceof Error ? err.message : "Verification blocked.");
-            }
-          }
+              : undefined;
+          const checksToRun: Array<"typecheck" | "lint" | "test" | "build" | "security"> =
+            task.assignedAgent === "security"
+              ? ["security"]
+              : ["typecheck", "lint", "test", "security"];
+          const verReport = await runProjectVerification(workspaceRoot, {
+            checks: checksToRun,
+            explicitCommands: explicitCmd ? { test: explicitCmd } : undefined,
+            timeoutMs: 30_000,
+          });
+          verifyPassed = verReport.ok;
+          verifyRunSummary = verReport.summary;
         }
 
         const baseText =
@@ -919,8 +1149,43 @@ export async function continueAutonomousExecution(opts: {
     }
   }
 
+  let verificationReport: ProjectVerificationReport | undefined;
   const hasAwaitingApproval = tasks.some((t) => t.status === "awaiting_approval");
-  const hasFailures = tasks.some((t) => t.status === "failed");
+  let hasFailures = tasks.some((t) => t.status === "failed");
+
+  // Run deterministic project verification after file mutations complete
+  if (!hasAwaitingApproval && !hasFailures && writtenAnyFiles.length > 0 && existsSync(workspaceRoot)) {
+    verificationReport = await runProjectVerification(workspaceRoot, {
+      checks: ["typecheck", "lint", "test", "build", "security"],
+      timeoutMs: 45_000,
+    });
+    const verEv = await appendExecutionEvent(
+      {
+        runId: run.id,
+        projectId: run.projectId,
+        agentId: "testing",
+        eventType: "run.verified",
+        summary: verificationReport.summary,
+        payload: {
+          ok: verificationReport.ok,
+          snapshotHash: verificationReport.snapshotHash,
+          diagnosticsCount: verificationReport.diagnostics.length,
+        },
+      },
+      sql,
+    );
+    opts.onEvent?.({
+      type: "run.verified",
+      runId: run.id,
+      event: verEv,
+      verificationReport,
+      detail: verificationReport.summary,
+    });
+    if (!verificationReport.ok) {
+      hasFailures = true;
+    }
+  }
+
   const finalStatus = hasAwaitingApproval
     ? "awaiting_approval"
     : hasFailures
@@ -934,6 +1199,7 @@ export async function continueAutonomousExecution(opts: {
       usedIterations: budget.usedIterations,
       usedTokens: budget.usedTokens,
       estimatedCostUsd: budget.estimatedCostUsd,
+      ...(verificationReport && !verificationReport.ok ? { errorMessage: verificationReport.summary } : {}),
       completed: finalStatus === "completed" || finalStatus === "failed",
     },
     sql,
@@ -949,7 +1215,9 @@ export async function continueAutonomousExecution(opts: {
         finalStatus === "awaiting_approval"
           ? "Execution paused pending explicit approval on gated task."
           : finalStatus === "failed"
-            ? "Run finished with failed tasks."
+            ? verificationReport && !verificationReport.ok
+              ? verificationReport.summary
+              : "Run finished with failed tasks."
             : "All runnable tasks completed via dependency-locked DAG orchestration.",
     },
     sql,
@@ -966,9 +1234,8 @@ export async function continueAutonomousExecution(opts: {
     runId: run.id,
     event: finEv,
     snapshot,
+    verificationReport,
   });
 
-  // Suppress unused import warnings in strict checks
-  void randomUUID;
   return snapshot;
 }

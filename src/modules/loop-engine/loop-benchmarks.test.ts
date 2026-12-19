@@ -26,6 +26,7 @@ async function setupBenchmarkDb() {
     "0004_rate_limits.sql",
     "0005_connectors_and_providers.sql",
     "0006_loop_engine.sql",
+    "0007_thryvexa_v2.sql",
   ]) {
     await pg.exec(readFileSync(join(root, "migrations", m), "utf8"));
   }
@@ -93,7 +94,7 @@ test("Benchmark 1 & 5: New UI Project + Playwright verification delivers COMPLET
         usage: { prompt_tokens: 90, completion_tokens: 60 },
       });
     }
-    if (usr.includes("Verification")) {
+    if (usr.includes("Fresh Verifications")) {
       return Response.json({
         choices: [
           {

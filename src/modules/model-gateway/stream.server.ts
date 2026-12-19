@@ -652,15 +652,27 @@ function combineSignals(a?: AbortSignal, b?: AbortSignal): { signal?: AbortSigna
   };
 }
 
-async function* parseSseStreamLines(
-  body: ReadableStream<Uint8Array>,
-): AsyncGenerator<{ event?: string; data: string }> {
-  const reader = body.getReader();
+type SseOrJsonFrame =
+  | { kind: "sse"; event?: string; data: string }
+  | { kind: "json"; payload: unknown };
+
+async function* parseSseOrJson(res: Response): AsyncGenerator<SseOrJsonFrame> {
+  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!res.body || contentType.includes("application/json")) {
+    const payload = (await res.json()) as unknown;
+    yield { kind: "json", payload };
+    return;
+  }
+
+  const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let currentEvent: string | undefined;
+  let mode: "undecided" | "sse" | "json" = contentType.includes("text/event-stream")
+    ? "sse"
+    : "undecided";
 
-  const processLine = (rawLine: string): { event?: string; data: string } | null => {
+  const processLine = (rawLine: string): SseOrJsonFrame | null => {
     const line = rawLine.replace(/\r$/, "");
     if (line === "") {
       currentEvent = undefined;
@@ -672,7 +684,7 @@ async function* parseSseStreamLines(
       return null;
     }
     if (line.startsWith("data:")) {
-      return { event: currentEvent, data: line.slice(5).trim() };
+      return { kind: "sse", event: currentEvent, data: line.slice(5).trim() };
     }
     return null;
   };
@@ -682,6 +694,17 @@ async function* parseSseStreamLines(
       const { done, value } = await reader.read();
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
+
+      if (mode === "undecided") {
+        const trimmedStart = buffer.trimStart();
+        if (!trimmedStart) continue;
+        mode = trimmedStart.startsWith("{") || trimmedStart.startsWith("[") ? "json" : "sse";
+      }
+
+      if (mode === "json") {
+        continue;
+      }
+
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
       for (const rawLine of lines) {
@@ -689,7 +712,20 @@ async function* parseSseStreamLines(
         if (parsed) yield parsed;
       }
     }
+
     buffer += decoder.decode();
+    if (mode === "undecided") {
+      const trimmedStart = buffer.trimStart();
+      if (!trimmedStart) return;
+      mode = trimmedStart.startsWith("{") || trimmedStart.startsWith("[") ? "json" : "sse";
+    }
+
+    if (mode === "json") {
+      const payload = JSON.parse(buffer.trim()) as unknown;
+      yield { kind: "json", payload };
+      return;
+    }
+
     if (buffer.trim()) {
       for (const rawLine of buffer.split("\n")) {
         const parsed = processLine(rawLine);
@@ -715,19 +751,26 @@ async function* streamOpenAiCompatibleResponse(
   let completionTokens = 0;
   let hasProviderUsage = false;
 
-  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
-  if (!res.body || contentType.includes("application/json")) {
-    const payload = (await res.json()) as {
-      choices?: { message?: { content?: string; reasoning?: string; reasoning_content?: string } }[];
+  const extractOpenAiSingleJson = function* (raw: unknown): Generator<GatewayStreamChunk> {
+    const payload = raw as {
+      choices?: {
+        message?: { content?: string; reasoning?: string; reasoning_content?: string };
+        delta?: { content?: string; reasoning?: string; reasoning_content?: string };
+      }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
-      error?: { message?: string };
+      error?: { message?: string } | string;
     };
-    if (payload?.error?.message) {
-      throw new Error(redactSecrets(payload.error.message));
+    if (payload?.error) {
+      const errMsg = typeof payload.error === "string" ? payload.error : payload.error.message;
+      if (errMsg) throw new Error(redactSecrets(errMsg));
     }
-    const msg = payload?.choices?.[0]?.message;
+    const choice = payload?.choices?.[0];
+    const msg = choice?.message ?? choice?.delta;
     const reasoning = msg?.reasoning ?? msg?.reasoning_content;
-    if (reasoning) yield { type: "reasoning", text: reasoning };
+    if (reasoning) {
+      textLen += reasoning.length;
+      yield { type: "reasoning", text: reasoning };
+    }
     const text = typeof msg?.content === "string" ? msg.content : "";
     if (text) {
       textLen += text.length;
@@ -741,19 +784,13 @@ async function* streamOpenAiCompatibleResponse(
       completionTokens = payload.usage.completion_tokens;
       hasProviderUsage = true;
     }
-    const finalPrompt = hasProviderUsage ? promptTokens : estPrompt;
-    const finalComp = hasProviderUsage ? completionTokens : Math.ceil(textLen / 4);
-    yield {
-      type: "usage",
-      promptTokens: finalPrompt,
-      completionTokens: finalComp,
-      totalTokens: finalPrompt + finalComp,
-      source: hasProviderUsage ? "provider" : "estimated",
-    };
-    return;
-  }
+  };
 
-  for await (const frame of parseSseStreamLines(res.body)) {
+  for await (const frame of parseSseOrJson(res)) {
+    if (frame.kind === "json") {
+      yield* extractOpenAiSingleJson(frame.payload);
+      break;
+    }
     if (!frame.data || frame.data === "[DONE]") continue;
     let json: {
       choices?: {
@@ -818,9 +855,8 @@ async function* streamAnthropicResponse(
   let completionTokens = 0;
   let hasProviderUsage = false;
 
-  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
-  if (!res.body || contentType.includes("application/json")) {
-    const payload = (await res.json()) as {
+  const extractAnthropicSingleJson = function* (raw: unknown): Generator<GatewayStreamChunk> {
+    const payload = raw as {
       content?: { type?: string; text?: string; thinking?: string }[];
       usage?: { input_tokens?: number; output_tokens?: number };
       error?: { message?: string };
@@ -845,19 +881,13 @@ async function* streamAnthropicResponse(
       completionTokens = payload.usage.output_tokens;
       hasProviderUsage = true;
     }
-    const finalPrompt = hasProviderUsage ? promptTokens : estPrompt;
-    const finalComp = hasProviderUsage ? completionTokens : Math.ceil(textLen / 4);
-    yield {
-      type: "usage",
-      promptTokens: finalPrompt,
-      completionTokens: finalComp,
-      totalTokens: finalPrompt + finalComp,
-      source: hasProviderUsage ? "provider" : "estimated",
-    };
-    return;
-  }
+  };
 
-  for await (const frame of parseSseStreamLines(res.body)) {
+  for await (const frame of parseSseOrJson(res)) {
+    if (frame.kind === "json") {
+      yield* extractAnthropicSingleJson(frame.payload);
+      break;
+    }
     if (!frame.data || frame.data === "[DONE]") continue;
     let json: {
       type?: string;
@@ -965,23 +995,11 @@ async function* streamGeminiResponse(
     }
   };
 
-  const contentType = res.headers.get("content-type")?.toLowerCase() ?? "";
-  if (!res.body || contentType.includes("application/json")) {
-    const payload = (await res.json()) as Parameters<typeof extractGeminiJson>[0];
-    yield* extractGeminiJson(payload);
-    const finalPrompt = hasProviderUsage ? promptTokens : estPrompt;
-    const finalComp = hasProviderUsage ? completionTokens : Math.ceil(textLen / 4);
-    yield {
-      type: "usage",
-      promptTokens: finalPrompt,
-      completionTokens: finalComp,
-      totalTokens: finalPrompt + finalComp,
-      source: hasProviderUsage ? "provider" : "estimated",
-    };
-    return;
-  }
-
-  for await (const frame of parseSseStreamLines(res.body)) {
+  for await (const frame of parseSseOrJson(res)) {
+    if (frame.kind === "json") {
+      yield* extractGeminiJson(frame.payload as Parameters<typeof extractGeminiJson>[0]);
+      break;
+    }
     if (!frame.data || frame.data === "[DONE]") continue;
     let json: Parameters<typeof extractGeminiJson>[0];
     try {
@@ -1104,21 +1122,17 @@ async function* streamOllamaChat(options: {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let unparsed = "";
 
-    const parseChunkLine = function* (rawLine: string): Generator<GatewayStreamChunk> {
-      const line = rawLine.trim();
+    const parseChunkJson = function* (rawJson: string): Generator<GatewayStreamChunk> {
+      const line = rawJson.trim();
       if (!line) return;
-      let chunk: {
+      const chunk = JSON.parse(line) as {
         message?: { content?: string; thinking?: string };
         prompt_eval_count?: number;
         eval_count?: number;
         error?: string;
       };
-      try {
-        chunk = JSON.parse(line);
-      } catch {
-        return;
-      }
       if (chunk.error) {
         throw new Error(formatOllamaError(new Error(chunk.error), options.model));
       }
@@ -1140,6 +1154,31 @@ async function* streamOllamaChat(options: {
       }
     };
 
+    const parseChunkLine = function* (rawLine: string): Generator<GatewayStreamChunk> {
+      const line = rawLine.trim();
+      if (!line) return;
+      if (unparsed) {
+        unparsed += `\n${line}`;
+        try {
+          const out = [...parseChunkJson(unparsed)];
+          unparsed = "";
+          yield* out;
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
+        }
+        return;
+      }
+      try {
+        yield* parseChunkJson(line);
+      } catch (err) {
+        if (err instanceof SyntaxError && line.startsWith("{")) {
+          unparsed = line;
+          return;
+        }
+        if (!(err instanceof SyntaxError)) throw err;
+      }
+    };
+
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -1155,6 +1194,13 @@ async function* streamOllamaChat(options: {
       if (buffer.trim()) {
         for (const rawLine of buffer.split("\n")) {
           yield* parseChunkLine(rawLine);
+        }
+      }
+      if (unparsed.trim()) {
+        try {
+          yield* parseChunkJson(unparsed);
+        } catch (err) {
+          if (!(err instanceof SyntaxError)) throw err;
         }
       }
     } finally {

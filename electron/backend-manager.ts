@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { ensureDesktopDirectories, loadDesktopState, logDesktopLine } from "./state";
+import { resolveOrInitDesktopVaultSecret } from "./vault";
 
 export interface BackendStatus {
   running: boolean;
@@ -50,13 +51,16 @@ export class DesktopBackendManager {
   private crashTimestamps: number[] = [];
   private onUnexpectedExit?: (errorMessage: string) => void;
   private onStatusMessage?: (msg: string) => void;
+  private onBeforeStop?: () => void | Promise<void>;
 
   constructor(opts?: {
     onUnexpectedExit?: (errorMessage: string) => void;
     onStatusMessage?: (msg: string) => void;
+    onBeforeStop?: () => void | Promise<void>;
   }) {
     this.onUnexpectedExit = opts?.onUnexpectedExit;
     this.onStatusMessage = opts?.onStatusMessage;
+    this.onBeforeStop = opts?.onBeforeStop;
   }
 
   getStatus(): BackendStatus {
@@ -133,7 +137,7 @@ export class DesktopBackendManager {
     if (!existsSync(readme)) {
       writeFileSync(
         readme,
-        `# NEXUS IDE Starter Workspace\n\nWelcome to **NEXUS IDE** by **Traya Yukti Core**.\n\n- Click **Open Folder** in Explorer (or **File -> Open Folder...**) to open any local project.\n- Use **Settings** to configure Ollama, OpenRouter BYOK, Groq, or Gemini.\n`,
+        `# THRYVEXA Starter Workspace\n\nWelcome to **THRYVEXA** by **Traya Yukti Core**.\n\n- Click **Open Folder** in Explorer (or **File -> Open Folder...**) to open any local project.\n- Use **Settings** to configure Ollama, OpenRouter BYOK, Groq, Anthropic, OpenAI, or Gemini.\n`,
         "utf8",
       );
     }
@@ -144,10 +148,12 @@ export class DesktopBackendManager {
     this.lastError = null;
     const paths = ensureDesktopDirectories();
     this.ensureStarterWorkspaceFiles(paths.defaultWorkspaceDir);
+    const vaultResolution = resolveOrInitDesktopVaultSecret(paths.userDataDir);
+    logDesktopLine("VAULT", `Desktop vault initialized (backend=${vaultResolution.backend})`);
 
     const externalUrl = process.env.NEXUS_DEV_SERVER_URL?.trim();
     if (externalUrl) {
-      this.onStatusMessage?.("Connecting to NEXUS IDE dev server...");
+      this.onStatusMessage?.("Connecting to THRYVEXA dev server...");
       this.url = externalUrl.replace(/\/+$/, "");
       this.port = Number(new URL(this.url).port) || 8080;
       const ok = await this.waitForHealth(this.url, 35_000);
@@ -180,6 +186,9 @@ export class DesktopBackendManager {
       ELECTRON_RUN_AS_NODE: "1",
       NODE_ENV: "production",
       NEXUS_DESKTOP: "1",
+      THRYVEXA_DESKTOP: "1",
+      THRYVEXA_VAULT_SECRET: vaultResolution.secret,
+      THRYVEXA_VAULT_BACKEND: vaultResolution.backend,
       NEXUS_USER_DATA_DIR: paths.userDataDir,
       NEXUS_AUTH_DATA_DIR: paths.authDataDir,
       NEXUS_WORKSPACE_STATE_FILE: paths.stateFile,
@@ -281,6 +290,11 @@ export class DesktopBackendManager {
   async stop(): Promise<void> {
     this.stopping = true;
     this.ready = false;
+    try {
+      await this.onBeforeStop?.();
+    } catch {
+      /* ignore cleanup hook errors */
+    }
     const child = this.child;
     if (!child || child.exitCode !== null) {
       this.child = null;
@@ -288,6 +302,7 @@ export class DesktopBackendManager {
     }
     const pid = child.pid;
     try {
+      // Triggers Nitro's SIGTERM listener (shutdownAllMcpProcesses) for clean stdio MCP teardown.
       child.kill("SIGTERM");
     } catch {
       /* ignore */

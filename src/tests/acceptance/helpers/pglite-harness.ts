@@ -72,3 +72,8 @@ export async function loadSrcModule<T = Record<string, unknown>>(relativeFromSrc
   const absPath = resolve(process.cwd(), "src", relativeFromSrc);
   return (await import(pathToFileURL(absPath).href)) as T;
 }
+
+export async function loadRepoModule<T = Record<string, unknown>>(relativeFromRoot: string): Promise<T> {
+  const absPath = resolve(process.cwd(), relativeFromRoot);
+  return (await import(pathToFileURL(absPath).href)) as T;
+}

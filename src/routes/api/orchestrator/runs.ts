@@ -4,7 +4,7 @@ import { UnauthorizedError } from "@/lib/auth/verify.server";
 import { env } from "@/lib/env.server";
 import { getSql } from "@/lib/db";
 import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
-import { RoutingModeSchema } from "@/modules/model-gateway/types";
+import { FallbackPolicySchema, RoutingModeSchema } from "@/modules/model-gateway/types";
 import { startAutonomousOrchestration } from "@/modules/orchestrator/engine.server";
 import { ensureOrchestrationProject, listRunsForUser } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
@@ -59,7 +59,9 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
           instruction?: string;
           projectId?: string;
           routingMode?: string;
+          fallbackPolicy?: string;
           preferredModelId?: string;
+          taskModels?: Record<string, string>;
           activeFilePath?: string;
           stream?: boolean;
           autoExecute?: boolean;
@@ -95,6 +97,8 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
 
         const parsedMode = RoutingModeSchema.safeParse(body?.routingMode ?? "smart");
         const routingMode = parsedMode.success ? parsedMode.data : "smart";
+        const parsedFallback = body?.fallbackPolicy ? FallbackPolicySchema.safeParse(body.fallbackPolicy) : null;
+        const fallbackPolicy = parsedFallback?.success ? parsedFallback.data : undefined;
         const sql = await getSql();
         const userSettings = await getUserSettings(user, sql).catch(() => null);
         const roleModels = userSettings?.preferences?.roleModels;
@@ -142,7 +146,10 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
             instruction,
             routingMode,
             preferredModelId,
+            fallbackPolicy,
+            userSettings,
             roleModels,
+            taskModels: body?.taskModels,
             workspaceRoot: projectWorkspaceRoot,
             activeFilePath: body?.activeFilePath,
             keys,
@@ -172,7 +179,10 @@ export const Route = createFileRoute("/api/orchestrator/runs")({
                 instruction,
                 routingMode,
                 preferredModelId,
+                fallbackPolicy,
+                userSettings,
                 roleModels,
+                taskModels: body?.taskModels,
                 workspaceRoot: projectWorkspaceRoot,
                 activeFilePath: body?.activeFilePath,
                 keys,

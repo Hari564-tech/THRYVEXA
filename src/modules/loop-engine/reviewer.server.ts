@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { findSpecializedAgent } from "../agents/catalog.ts";
-import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
-import type { RoutingMode } from "../model-gateway/types.ts";
+import {
+  executeGatewayCompletion,
+  type GatewayKeys,
+  type GatewayUserSettingsLike,
+} from "../model-gateway/executor.server.ts";
+import type { FallbackPolicy, RoutingMode } from "../model-gateway/types.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
 import type { LoopReviewRecord, LoopVerificationRecord } from "./types.ts";
 
 async function resolveSql(sqlOverride?: SqlClient): Promise<SqlClient> {
   if (sqlOverride) return sqlOverride;
-  const { getSql } = await import("@/lib/db");
+  const { getSql } = await import("../../lib/db.ts");
   return getSql();
 }
 
@@ -21,6 +25,8 @@ export async function runIndependentLoopReview(opts: {
   keys: GatewayKeys;
   routingMode: RoutingMode;
   preferredModelId?: string;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
   sqlOverride?: SqlClient;
   fetchImpl?: typeof fetch;
 }): Promise<{ review: LoopReviewRecord; tokensUsed: number; estimatedCostUsd: number }> {
@@ -58,7 +64,10 @@ export async function runIndependentLoopReview(opts: {
         },
       ],
       mode: opts.routingMode,
+      roleId: "code-review",
       preferredModelId: opts.preferredModelId,
+      fallbackPolicy: opts.fallbackPolicy,
+      userSettings: opts.userSettings,
       taskComplexity: "medium",
       keys: opts.keys,
       maxTokens: 1200,

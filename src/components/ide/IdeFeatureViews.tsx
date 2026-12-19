@@ -28,8 +28,9 @@ import { cn, formatCompact } from "@/lib/utils";
 import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { DEFAULT_MODEL_CATALOG } from "@/modules/model-gateway/registry";
 import { ModelProvidersVaultPanel } from "@/components/settings/ModelProvidersVaultPanel";
+import { DeployReadinessPanel } from "@/components/ide/DeployReadinessPanel";
+import { GitSyncPanel } from "@/components/ide/GitSyncPanel";
 import type { RoutingMode } from "@/modules/model-gateway/types";
-import type { BotId } from "@/lib/bots";
 
 function ViewFrame({
   title,
@@ -56,8 +57,9 @@ function ViewFrame({
 export function AgentsDirectoryView() {
   const [selectedId, setSelectedId] = useState(SPECIALIZED_AGENTS[0].id);
   const selected = SPECIALIZED_AGENTS.find((a) => a.id === selectedId) ?? SPECIALIZED_AGENTS[0];
-  const setBot = useTYC((s) => s.setBot);
   const setView = useTYC((s) => s.setView);
+  const setRightTab = useIdeStore((s) => s.setRightTab);
+  const setIntelligenceTab = useIdeStore((s) => s.setIntelligenceTab);
 
   return (
     <ViewFrame
@@ -96,19 +98,30 @@ export function AgentsDirectoryView() {
               <h2 className="mt-0.5 text-lg font-semibold text-ink">{selected.name}</h2>
               <p className="mt-1 text-xs text-mist">{selected.description}</p>
             </div>
-            {selected.legacyBotId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setBot(selected.legacyBotId as BotId);
-                  setView("ide");
-                }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg hover:opacity-90"
-              >
-                <Sparkles className="size-3.5" />
-                Open in IDE Chat
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  try {
+                    window.sessionStorage.setItem("thryvexa:selected-agent", selected.id);
+                  } catch {
+                    /* ignore */
+                  }
+                  window.dispatchEvent(
+                    new CustomEvent("thryvexa:select-agent", {
+                      detail: { agentId: selected.id },
+                    }),
+                  );
+                }
+                setRightTab("intelligence");
+                setIntelligenceTab("chat");
+                setView("ide");
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg hover:opacity-90"
+            >
+              <Sparkles className="size-3.5" />
+              Open in IDE Chat
+            </button>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-3">
@@ -568,6 +581,8 @@ export function GitHubPanelView() {
           )}
         </div>
       </div>
+
+      <GitSyncPanel />
     </ViewFrame>
   );
 }
@@ -818,6 +833,8 @@ export function DeploymentView() {
           {logOut}
         </pre>
       ) : null}
+
+      <DeployReadinessPanel />
     </ViewFrame>
   );
 }

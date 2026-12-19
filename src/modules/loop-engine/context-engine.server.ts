@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import {
+  detectBlueprintFromInstruction,
+  formatBlueprintPromptBlock,
+} from "../agent-runtime/scaffolder-guard.server.ts";
 import { getWorkspaceGitStatus } from "../git/git.server.ts";
 import {
   listWorkspaceTree,
@@ -10,11 +14,13 @@ import {
 } from "../file-system/workspace-reader.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
+import { loadWorkspaceAgentsInstructions } from "../skills/agents-md.server.ts";
+import { getSkillRegistry } from "../skills/registry.server.ts";
 import type { LoopContextSnapshot } from "./types.ts";
 
 async function resolveSql(sqlOverride?: SqlClient): Promise<SqlClient> {
   if (sqlOverride) return sqlOverride;
-  const { getSql } = await import("@/lib/db");
+  const { getSql } = await import("../../lib/db.ts");
   return getSql();
 }
 
@@ -210,15 +216,41 @@ export async function buildAndPersistLoopContext(opts: {
     }
   }
 
+  const agentsInstructions = loadWorkspaceAgentsInstructions(opts.workspaceRoot);
+  const registry = getSkillRegistry({ workspaceRoot: opts.workspaceRoot });
+  const enabledSkills = await registry
+    .listSkills({ userId: opts.ownerId, enabledOnly: true, sqlOverride: sql })
+    .catch(() => []);
+  const lowerObjective = opts.objective.toLowerCase();
+  const matchedSkills = enabledSkills.filter(
+    (s) =>
+      s.triggers.some((t) => lowerObjective.includes(t.toLowerCase())) ||
+      s.tags.some((t) => lowerObjective.includes(t.toLowerCase())),
+  );
+  const selectedSkills = (matchedSkills.length > 0 ? matchedSkills : enabledSkills).slice(0, 4);
+  const skillsSummaryBlock =
+    selectedSkills.length > 0
+      ? `Active Skills (${selectedSkills.map((s) => s.slug).join(", ")}):\n${selectedSkills
+          .map((s) => `#### ${s.name} (${s.slug} v${s.version})\n${s.instructions.slice(0, 1400)}`)
+          .join("\n\n")}`
+      : "";
+  const blueprint = detectBlueprintFromInstruction(opts.objective);
+  const blueprintBlock = blueprint ? formatBlueprintPromptBlock(blueprint) : "";
+
   const scriptKeys = Object.keys(scripts);
   const summaryMarkdown = redactSecrets(
     [
       `Framework: ${framework} | Stack: ${techStack.join(", ") || "Plaintext/Unknown"}`,
       `Git: branch=${git.branch} (${git.headSha}), dirtyFiles=${git.dirtyFiles.length}`,
       scriptKeys.length ? `Package Scripts: ${scriptKeys.join(", ")}` : "Package Scripts: none detected",
+      agentsInstructions.wrappedPromptBlock,
+      skillsSummaryBlock,
+      blueprintBlock,
       `Workspace Files (${allFiles.length}):\n${allFiles.slice(0, 120).join("\n")}`,
       excerpts.length ? `Relevant Code Excerpts:\n${excerpts.join("\n\n")}` : "Repository currently has no indexed source files yet.",
-    ].join("\n\n"),
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
   );
 
   const id = `ctx_${randomUUID()}`;
@@ -255,6 +287,8 @@ export async function buildAndPersistLoopContext(opts: {
     techStack,
     fileHashes,
     summaryMarkdown,
+    agentsInstructions,
+    activeSkillSlugs: selectedSkills.map((s) => s.slug),
     stale: false,
     createdAt,
   };

@@ -632,6 +632,7 @@ export class SkillRegistry {
     sqlOverride?: SqlClient,
   ): Promise<Map<string, boolean>> {
     const overrides = new Map<string, boolean>();
+    if (!sqlOverride && !userId) return overrides;
     const sql = await resolveOptionalSql(sqlOverride);
     if (!sql) return overrides;
 

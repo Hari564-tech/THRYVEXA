@@ -16,6 +16,7 @@ import {
   rollbackChangeSet,
   writeWorkspaceFileMutation,
 } from "@/modules/file-system/workspace-writer.server";
+import { applyChangeSet, GitPolicyError, rejectChangeSet } from "@/modules/git/git.server";
 import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
@@ -28,7 +29,12 @@ import {
 
 function errStatus(err: unknown): number {
   if (err instanceof UnauthorizedError) return 401;
-  if (err instanceof PathSecurityError || err instanceof ProtectedPathError || err instanceof ProjectForbiddenError) {
+  if (
+    err instanceof PathSecurityError ||
+    err instanceof ProtectedPathError ||
+    err instanceof ProjectForbiddenError ||
+    err instanceof GitPolicyError
+  ) {
     return 403;
   }
   if (err instanceof FileConflictError) return 409;
@@ -86,7 +92,7 @@ export const Route = createFileRoute("/api/ide-files")({
         try {
           const user = await requireApiUser(request);
           const body = (await request.json().catch(() => null)) as {
-            action?: "write" | "create" | "patch" | "rename" | "delete" | "rollback" | "mkdir";
+            action?: "write" | "create" | "patch" | "rename" | "delete" | "rollback" | "apply" | "reject" | "mkdir";
             projectId?: string;
             path?: string;
             content?: string;
@@ -184,6 +190,22 @@ export const Route = createFileRoute("/api/ide-files")({
               return Response.json({ ok: false, error: "changeSetId is required." }, { status: 400 });
             }
             const result = await rollbackChangeSet(user.id, project.id, body.changeSetId.trim(), workspaceRoot);
+            return Response.json({ ok: true, ...result });
+          }
+
+          if (body.action === "apply") {
+            if (typeof body.changeSetId !== "string" || !body.changeSetId.trim()) {
+              return Response.json({ ok: false, error: "changeSetId is required." }, { status: 400 });
+            }
+            const result = await applyChangeSet(user.id, project.id, body.changeSetId.trim(), workspaceRoot);
+            return Response.json({ ok: true, ...result });
+          }
+
+          if (body.action === "reject") {
+            if (typeof body.changeSetId !== "string" || !body.changeSetId.trim()) {
+              return Response.json({ ok: false, error: "changeSetId is required." }, { status: 400 });
+            }
+            const result = await rejectChangeSet(user.id, project.id, body.changeSetId.trim());
             return Response.json({ ok: true, ...result });
           }
 

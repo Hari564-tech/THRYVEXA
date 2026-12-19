@@ -101,7 +101,7 @@ function parseJsonObject(raw: unknown): Record<string, unknown> {
 
 async function resolveSql(sqlOverride?: SqlClient): Promise<SqlClient> {
   if (sqlOverride) return sqlOverride;
-  const { getSql } = await import("@/lib/db");
+  const { getSql } = await import("../../lib/db.ts");
   return getSql();
 }
 
@@ -245,8 +245,8 @@ export async function savePlannedTasks(
   for (const t of tasks) {
     await sql.query(
       `insert into ide_tasks
-         (id, run_id, project_id, title, description, assigned_agent, write_paths, status, verification_stage, max_iterations)
-       values ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10)`,
+         (id, run_id, project_id, title, description, assigned_agent, model_id, write_paths, status, verification_stage, max_iterations)
+       values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11)`,
       [
         t.id,
         runId,
@@ -254,6 +254,7 @@ export async function savePlannedTasks(
         t.title.slice(0, 200),
         t.description.slice(0, 4000),
         t.assignedAgent,
+        t.modelId ?? null,
         JSON.stringify(t.writePaths),
         t.status,
         t.verificationStage,
@@ -262,6 +263,7 @@ export async function savePlannedTasks(
     );
     persisted.push({
       ...t,
+      modelId: t.modelId ?? null,
       runId,
       projectId,
       requiresApproval: Boolean(t.requiresApproval),
@@ -289,12 +291,14 @@ export async function updateTaskState(
     status: TaskLifecycleStatus;
     verificationStage: VerificationStage;
     iterationCount: number;
+    modelId: string | null;
     resultSummary: string | null;
     error: string | null;
   }>,
   sqlOverride?: SqlClient,
 ): Promise<void> {
   const sql = await resolveSql(sqlOverride);
+  const hasModelId = Object.prototype.hasOwnProperty.call(patch, "modelId");
   await sql.query(
     `update ide_tasks
      set status = coalesce($2, status),
@@ -302,6 +306,7 @@ export async function updateTaskState(
          iteration_count = coalesce($4, iteration_count),
          result_summary = coalesce($5, result_summary),
          error_message = coalesce($6, error_message),
+         model_id = case when $7::boolean then $8 else model_id end,
          updated_at = now()
      where id = $1`,
     [
@@ -311,6 +316,8 @@ export async function updateTaskState(
       patch.iterationCount ?? null,
       patch.resultSummary ?? null,
       patch.error ?? null,
+      hasModelId,
+      patch.modelId ?? null,
     ],
   );
 }
@@ -438,6 +445,7 @@ export async function getRunSnapshotForUser(
     title: string;
     description: string;
     assigned_agent: string;
+    model_id: string | null;
     write_paths: unknown;
     worktree_branch: string | null;
     status: TaskLifecycleStatus;
@@ -485,6 +493,7 @@ export async function getRunSnapshotForUser(
       title: t.title,
       description: t.description,
       assignedAgent: agentId,
+      modelId: t.model_id ?? null,
       dependsOn: depsByTask.get(t.id) ?? [],
       writePaths: parseJsonArray(t.write_paths),
       verificationStage: t.verification_stage,

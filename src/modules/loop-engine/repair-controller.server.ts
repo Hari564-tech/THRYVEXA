@@ -1,10 +1,15 @@
 import { z } from "zod";
 import { findSpecializedAgent } from "../agents/catalog.ts";
 import { readWorkspaceFile } from "../file-system/workspace-reader.server.ts";
-import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
-import type { RoutingMode } from "../model-gateway/types.ts";
+import {
+  executeGatewayCompletion,
+  type GatewayKeys,
+  type GatewayUserSettingsLike,
+} from "../model-gateway/executor.server.ts";
+import type { FallbackPolicy, RoutingMode } from "../model-gateway/types.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
+import type { ProjectDiagnostic } from "../verifier/project-verifier.server.ts";
 import { executeAciTool } from "./tool-gateway.server.ts";
 import type { LoopVerificationRecord } from "./types.ts";
 
@@ -72,9 +77,13 @@ export async function runTargetedLoopRepair(opts: {
   workspaceRoot: string;
   failedChecks: readonly LoopVerificationRecord[];
   candidatePaths: readonly string[];
+  diagnostics?: readonly ProjectDiagnostic[];
   keys: GatewayKeys;
   routingMode: RoutingMode;
   preferredModelId?: string;
+  taskModelId?: string | null;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
   sqlOverride?: SqlClient;
   fetchImpl?: typeof fetch;
 }): Promise<{
@@ -100,8 +109,22 @@ export async function runTargetedLoopRepair(opts: {
   }
 
   const debuggerAgent = findSpecializedAgent("debugger");
+  const diagFiles = new Set<string>(opts.candidatePaths);
+  for (const d of opts.diagnostics ?? []) {
+    if (d.file && d.file !== "package.json") diagFiles.add(d.file);
+  }
+  for (const fc of opts.failedChecks) {
+    const rawDiags = Array.isArray(fc.details?.diagnostics) ? fc.details.diagnostics : [];
+    for (const item of rawDiags) {
+      if (item && typeof item === "object" && typeof (item as { file?: unknown }).file === "string") {
+        const f = (item as { file: string }).file;
+        if (f && f !== "package.json") diagFiles.add(f);
+      }
+    }
+  }
+
   const fileSnippets: string[] = [];
-  for (const rel of opts.candidatePaths.slice(0, 5)) {
+  for (const rel of [...diagFiles].slice(0, 6)) {
     try {
       const f = readWorkspaceFile(opts.workspaceRoot, rel);
       fileSnippets.push(`### ${f.path}\n\`\`\`${f.language}\n${f.content.slice(0, 4500)}\n\`\`\``);
@@ -110,8 +133,23 @@ export async function runTargetedLoopRepair(opts: {
     }
   }
 
+  const structuredDiagLines = (opts.diagnostics ?? [])
+    .slice(0, 20)
+    .map((d) => `- [${d.checkKind}] ${d.file}:${d.line}:${d.column} ${d.severity}: ${d.message}`);
+
   const errorBlock = opts.failedChecks
-    .map((c) => `[${c.verifierTool}: ${c.commandOrCheck}]\n${c.evidenceSummary}`)
+    .map((c) => {
+      const diagItems = Array.isArray(c.details?.diagnostics) ? c.details.diagnostics : [];
+      const diagText = diagItems
+        .slice(0, 10)
+        .map((d) => {
+          const obj = d as { file?: string; line?: number; message?: string };
+          return obj?.file ? `  - ${obj.file}:${obj.line ?? 1}: ${obj.message ?? ""}` : "";
+        })
+        .filter(Boolean)
+        .join("\n");
+      return `[${c.verifierTool}: ${c.commandOrCheck}]\n${c.evidenceSummary}${diagText ? `\nDiagnostics:\n${diagText}` : ""}`;
+    })
     .join("\n\n");
 
   const completion = await executeGatewayCompletion({
@@ -126,11 +164,23 @@ export async function runTargetedLoopRepair(opts: {
       },
       {
         role: "user",
-        content: `Failure Category: ${category}\n\nVerification Failures:\n${errorBlock}\n\nAffected Files:\n${fileSnippets.join("\n\n") || "(none provided)"}`,
+        content: [
+          `Failure Category: ${category}`,
+          `Verification Failures:\n${errorBlock}`,
+          structuredDiagLines.length ? `Structured Project Verifier Diagnostics:\n${structuredDiagLines.join("\n")}` : "",
+          `Affected Files:\n${fileSnippets.join("\n\n") || "(none provided)"}`,
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
       },
     ],
     mode: opts.routingMode,
+    taskModelId: opts.taskModelId,
+    roleId: "debugger",
     preferredModelId: opts.preferredModelId,
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings,
+    userId: opts.userId,
     taskComplexity: "high",
     keys: opts.keys,
     maxTokens: 3200,

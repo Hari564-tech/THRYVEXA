@@ -10,7 +10,7 @@ import {
 } from "@/modules/loop-engine/controller.server";
 import { LoopTypeSchema, TriggerSourceSchema, type AuthorityLevel } from "@/modules/loop-engine/types";
 import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
-import { RoutingModeSchema } from "@/modules/model-gateway/types";
+import { FallbackPolicySchema, RoutingModeSchema } from "@/modules/model-gateway/types";
 import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
@@ -76,7 +76,10 @@ export const Route = createFileRoute("/api/loop/runs")({
           loopType?: string;
           triggerSource?: string;
           routingMode?: string;
+          fallbackPolicy?: string;
           preferredModelId?: string;
+          taskModels?: Record<string, string>;
+          mcpServerIds?: string[];
           activeFilePath?: string;
           maxAuthorityLevel?: number;
           autoExecute?: boolean;
@@ -139,6 +142,7 @@ export const Route = createFileRoute("/api/loop/runs")({
         const parsedLoop = body?.loopType ? LoopTypeSchema.safeParse(body.loopType) : null;
         const parsedTrigger = body?.triggerSource ? TriggerSourceSchema.safeParse(body.triggerSource) : null;
         const parsedMode = RoutingModeSchema.safeParse(body?.routingMode ?? "smart");
+        const parsedFallback = body?.fallbackPolicy ? FallbackPolicySchema.safeParse(body.fallbackPolicy) : null;
         const maxAuthority =
           typeof body?.maxAuthorityLevel === "number" &&
           body.maxAuthorityLevel >= 1 &&
@@ -156,6 +160,10 @@ export const Route = createFileRoute("/api/loop/runs")({
             triggerSource: parsedTrigger?.success ? parsedTrigger.data : undefined,
             routingMode: parsedMode.success ? parsedMode.data : "smart",
             preferredModelId,
+            fallbackPolicy: parsedFallback?.success ? parsedFallback.data : undefined,
+            userSettings,
+            taskModels: body?.taskModels,
+            mcpServerIds: Array.isArray(body?.mcpServerIds) ? body.mcpServerIds : undefined,
             activeFilePath: body?.activeFilePath,
             maxAuthorityLevel: maxAuthority,
             autoExecute: body?.autoExecute !== false,
@@ -188,6 +196,10 @@ export const Route = createFileRoute("/api/loop/runs")({
                 triggerSource: parsedTrigger?.success ? parsedTrigger.data : undefined,
                 routingMode: parsedMode.success ? parsedMode.data : "smart",
                 preferredModelId,
+                fallbackPolicy: parsedFallback?.success ? parsedFallback.data : undefined,
+                userSettings,
+                taskModels: body?.taskModels,
+                mcpServerIds: Array.isArray(body?.mcpServerIds) ? body.mcpServerIds : undefined,
                 activeFilePath: body?.activeFilePath,
                 maxAuthorityLevel: maxAuthority,
                 autoExecute: body?.autoExecute !== false,

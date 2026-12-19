@@ -43,6 +43,10 @@ test("custom agents support PGLite CRUD, prompt versioning, tool permissions, an
   await db.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
   await db.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
   await db.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+  await db.exec(readFileSync(join(repoRoot, "migrations", "0004_rate_limits.sql"), "utf8"));
+  await db.exec(readFileSync(join(repoRoot, "migrations", "0005_connectors_and_providers.sql"), "utf8"));
+  await db.exec(readFileSync(join(repoRoot, "migrations", "0006_loop_engine.sql"), "utf8"));
+  await db.exec(readFileSync(join(repoRoot, "migrations", "0007_thryvexa_v2.sql"), "utf8"));
 
   const sql = {
     query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { GitBranch, GitCommit, GitPullRequest, RefreshCw, ShieldAlert, UploadCloud } from "lucide-react";
 import { toast } from "sonner";
+import { DiffReviewPanel } from "@/components/ide/DiffReviewPanel";
 import type { WorkspaceGitSnapshot } from "@/modules/git/git.server";
 
 export function GitSyncPanel() {
@@ -218,6 +219,10 @@ export function GitSyncPanel() {
           </div>
         </div>
       ) : null}
+
+      <div className="overflow-hidden rounded-xl border border-line bg-panel">
+        <DiffReviewPanel initialMode="git" className="max-h-[460px]" />
+      </div>
     </div>
   );
 }

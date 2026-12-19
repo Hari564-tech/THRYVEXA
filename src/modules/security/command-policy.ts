@@ -1,9 +1,13 @@
-import type { CommandSafetyTier } from "../shared/contracts.ts";
+import type { ApprovalAuthorityLevel, CommandSafetyTier } from "../shared/contracts.ts";
 
 export interface CommandClassification {
   tier: CommandSafetyTier;
   reason: string;
   segments: string[];
+}
+
+export interface CommandAuthorityClassification extends CommandClassification {
+  authorityLevel: ApprovalAuthorityLevel;
 }
 
 const BLOCKED_PATTERNS: Array<{ pattern: RegExp; reason: string }> = [
@@ -179,4 +183,34 @@ export function classifyCommand(rawCommand: string): CommandClassification {
   }
 
   return { tier: highest, reason: highestReason, segments };
+}
+
+const HIGH_RISK_APPROVAL_RE =
+  /\b(?:git\s+(?:push|reset\s+--hard|clean\s+-[^\s]*f|rebase|branch\s+-D)|(?:npm|pnpm|yarn)\s+publish)\b/i;
+
+export function getCommandAuthorityLevel(
+  classification: CommandClassification,
+  rawCommand?: string,
+): ApprovalAuthorityLevel {
+  switch (classification.tier) {
+    case "safe_read":
+      return 1;
+    case "workspace_build_test":
+      return 2;
+    case "approval_required":
+      if (rawCommand && HIGH_RISK_APPROVAL_RE.test(rawCommand)) {
+        return 4;
+      }
+      return 3;
+    case "blocked":
+      return 5;
+  }
+}
+
+export function classifyCommandWithAuthority(rawCommand: string): CommandAuthorityClassification {
+  const base = classifyCommand(rawCommand);
+  return {
+    ...base,
+    authorityLevel: getCommandAuthorityLevel(base, rawCommand),
+  };
 }

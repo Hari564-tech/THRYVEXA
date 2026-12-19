@@ -30,6 +30,10 @@ extraResources:
     filter:
       - "*.data"
       - "*.wasm"
+  - from: skills
+    to: skills
+    filter:
+      - "**/*"
   - from: build/icon.ico
     to: icon.ico
   - from: build/icon.png

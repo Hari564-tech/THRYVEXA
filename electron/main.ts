@@ -4,6 +4,7 @@ import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { DesktopBackendManager } from "./backend-manager";
 import { buildApplicationMenu } from "./menu";
+import { destroyPreview, registerPreviewIpc } from "./preview";
 import {
   ensureDesktopDirectories,
   getDesktopPaths,
@@ -12,6 +13,8 @@ import {
   saveDesktopState,
   type RecentWorkspace,
 } from "./state";
+import { registerTerminalIpc, shutdownDesktopTerminals } from "./terminal";
+import { decryptWithKeychain, encryptWithKeychain, getVaultStatus } from "./vault";
 
 let mainWindow: BrowserWindow | null = null;
 let splashWindow: BrowserWindow | null = null;
@@ -282,6 +285,7 @@ function createOrFocusMainWindow(): BrowserWindow {
   win.on("unmaximize", persistBounds);
   win.on("close", persistBounds);
   win.on("closed", () => {
+    destroyPreview();
     if (mainWindow === win) mainWindow = null;
   });
 
@@ -547,12 +551,23 @@ function registerIpcHandlers(): void {
   ipcMain.handle("nexus:app:notify", (_event, title: string, body: string) => {
     if (!Notification.isSupported()) return false;
     new Notification({
-      title: String(title || "NEXUS IDE").slice(0, 80),
+      title: String(title || "THRYVEXA").slice(0, 80),
       body: String(body || "").slice(0, 220),
       icon: resolveAppIconPath(),
     }).show();
     return true;
   });
+
+  ipcMain.handle("thryvexa:vault-status", () => getVaultStatus());
+  ipcMain.handle("thryvexa:vault-encrypt", (_event, plaintext: string) =>
+    encryptWithKeychain(String(plaintext ?? "")),
+  );
+  ipcMain.handle("thryvexa:vault-decrypt", (_event, ciphertext: string) =>
+    decryptWithKeychain(String(ciphertext ?? "")),
+  );
+
+  registerPreviewIpc(() => mainWindow);
+  registerTerminalIpc(() => mainWindow, getEffectiveActiveWorkspace);
 
   ipcMain.handle("nexus:onboarding:get", () => ({
     completed: loadDesktopState().onboardingCompleted,
@@ -606,6 +621,10 @@ async function bootstrapDesktop(): Promise<void> {
 
   backendManager = new DesktopBackendManager({
     onStatusMessage: (msg) => sendSplashStatus(msg),
+    onBeforeStop: () => {
+      shutdownDesktopTerminals();
+      destroyPreview();
+    },
     onUnexpectedExit: async (errorMsg) => {
       if (isQuitting) return;
       if (backendManager?.canAutoRestart()) {
@@ -685,6 +704,8 @@ app.on("activate", () => {
 app.on("before-quit", (event) => {
   if (isQuitting) return;
   isQuitting = true;
+  shutdownDesktopTerminals();
+  destroyPreview();
   if (backendManager) {
     event.preventDefault();
     void backendManager.stop().finally(() => {

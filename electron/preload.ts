@@ -24,6 +24,37 @@ const desktopBridge = {
   checkForUpdates: () => ipcRenderer.invoke("nexus:updater:check"),
   downloadUpdate: () => ipcRenderer.invoke("nexus:updater:download"),
   installUpdateAndRestart: () => ipcRenderer.invoke("nexus:updater:install"),
+
+  // Vault keychain IPC
+  getVaultStatus: () => ipcRenderer.invoke("thryvexa:vault-status"),
+  encryptWithKeychain: (plaintext: string) =>
+    ipcRenderer.invoke("thryvexa:vault-encrypt", plaintext),
+  decryptWithKeychain: (ciphertext: string) =>
+    ipcRenderer.invoke("thryvexa:vault-decrypt", ciphertext),
+
+  // Isolated WebContentsView preview IPC
+  previewNavigate: (payload: {
+    url: string;
+    bounds?: { x: number; y: number; width: number; height: number };
+    visible?: boolean;
+  }) => ipcRenderer.invoke("thryvexa:preview-navigate", payload),
+  previewSetBounds: (bounds: { x: number; y: number; width: number; height: number }) =>
+    ipcRenderer.invoke("thryvexa:preview-set-bounds", bounds),
+  previewSetVisible: (visible: boolean) =>
+    ipcRenderer.invoke("thryvexa:preview-set-visible", visible),
+  previewReload: () => ipcRenderer.invoke("thryvexa:preview-reload"),
+  previewClose: () => ipcRenderer.invoke("thryvexa:preview-close"),
+  previewGetState: () => ipcRenderer.invoke("thryvexa:preview-get-state"),
+
+  // Desktop pure-Node terminal IPC
+  terminalCreate: (opts?: { title?: string; cwd?: string }) =>
+    ipcRenderer.invoke("thryvexa:terminal-create", opts),
+  terminalWrite: (id: string, input: string) =>
+    ipcRenderer.invoke("thryvexa:terminal-write", { id, input }),
+  terminalRead: (id: string) => ipcRenderer.invoke("thryvexa:terminal-read", id),
+  terminalList: () => ipcRenderer.invoke("thryvexa:terminal-list"),
+  terminalClose: (id: string) => ipcRenderer.invoke("thryvexa:terminal-close", id),
+
   onMenuCommand: (listener: (command: unknown) => void) => {
     const wrapped = (_event: IpcRendererEvent, command: unknown) => listener(command);
     ipcRenderer.on("nexus:desktop:command", wrapped);
@@ -33,6 +64,31 @@ const desktopBridge = {
     const wrapped = (_event: IpcRendererEvent, status: unknown) => listener(status);
     ipcRenderer.on("nexus:updater:status", wrapped);
     return () => ipcRenderer.removeListener("nexus:updater:status", wrapped);
+  },
+  onPreviewConsole: (listener: (entry: unknown) => void) => {
+    const wrapped = (_event: IpcRendererEvent, entry: unknown) => listener(entry);
+    ipcRenderer.on("thryvexa:preview-console", wrapped);
+    return () => ipcRenderer.removeListener("thryvexa:preview-console", wrapped);
+  },
+  onPreviewNetwork: (listener: (entry: unknown) => void) => {
+    const wrapped = (_event: IpcRendererEvent, entry: unknown) => listener(entry);
+    ipcRenderer.on("thryvexa:preview-network", wrapped);
+    return () => ipcRenderer.removeListener("thryvexa:preview-network", wrapped);
+  },
+  onPreviewNavigated: (listener: (info: unknown) => void) => {
+    const wrapped = (_event: IpcRendererEvent, info: unknown) => listener(info);
+    ipcRenderer.on("thryvexa:preview-navigated", wrapped);
+    return () => ipcRenderer.removeListener("thryvexa:preview-navigated", wrapped);
+  },
+  onTerminalData: (listener: (payload: unknown) => void) => {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload);
+    ipcRenderer.on("thryvexa:terminal-data", wrapped);
+    return () => ipcRenderer.removeListener("thryvexa:terminal-data", wrapped);
+  },
+  onTerminalExit: (listener: (payload: unknown) => void) => {
+    const wrapped = (_event: IpcRendererEvent, payload: unknown) => listener(payload);
+    ipcRenderer.on("thryvexa:terminal-exit", wrapped);
+    return () => ipcRenderer.removeListener("thryvexa:terminal-exit", wrapped);
   },
 };
 

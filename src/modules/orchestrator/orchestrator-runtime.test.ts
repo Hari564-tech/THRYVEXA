@@ -17,6 +17,10 @@ test("orchestrator decomposes goal, enforces approval gate, resumes on approval,
   await pg.exec(readFileSync(join(root, "migrations", "0001_auth.sql"), "utf8"));
   await pg.exec(readFileSync(join(root, "migrations", "0002_workspace.sql"), "utf8"));
   await pg.exec(readFileSync(join(root, "migrations", "0003_nexus_ide.sql"), "utf8"));
+  await pg.exec(readFileSync(join(root, "migrations", "0004_rate_limits.sql"), "utf8"));
+  await pg.exec(readFileSync(join(root, "migrations", "0005_connectors_and_providers.sql"), "utf8"));
+  await pg.exec(readFileSync(join(root, "migrations", "0006_loop_engine.sql"), "utf8"));
+  await pg.exec(readFileSync(join(root, "migrations", "0007_thryvexa_v2.sql"), "utf8"));
 
   const sql = {
     query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {
@@ -133,6 +137,10 @@ test("orchestrator executes real workspace file writes with ide_change_sets roll
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0004_rate_limits.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0005_connectors_and_providers.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0006_loop_engine.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0007_thryvexa_v2.sql"), "utf8"));
 
   const sql = {
     query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {
@@ -254,6 +262,10 @@ test("orchestrator fails cleanly when no AI provider is configured (never create
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0001_auth.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0002_workspace.sql"), "utf8"));
   await pg.exec(readFileSync(join(repoRoot, "migrations", "0003_nexus_ide.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0004_rate_limits.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0005_connectors_and_providers.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0006_loop_engine.sql"), "utf8"));
+  await pg.exec(readFileSync(join(repoRoot, "migrations", "0007_thryvexa_v2.sql"), "utf8"));
 
   const sql = {
     query: async <T = Record<string, unknown>>(text: string, params?: unknown[]) => {

@@ -9,6 +9,7 @@ import {
 import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
 import type { RoutingMode } from "@/modules/model-gateway/types";
 import { runSelfCorrectionRepairLoop } from "@/modules/orchestrator/repair-loop.server";
+import type { ProjectCheckKind } from "@/modules/verifier/project-verifier.server";
 import { ensureOrchestrationProject } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
@@ -38,6 +39,8 @@ export const Route = createFileRoute("/api/orchestrator/repair")({
         const body = (await request.json().catch(() => null)) as {
           projectId?: string;
           command?: string;
+          checks?: ProjectCheckKind[];
+          useProjectVerifier?: boolean;
           targetFile?: string;
           routingMode?: RoutingMode;
           preferredModelId?: string;
@@ -66,6 +69,8 @@ export const Route = createFileRoute("/api/orchestrator/repair")({
             projectId: project.id,
             workspaceRoot: projectWorkspaceRoot,
             command: body?.command,
+            checks: body?.checks,
+            useProjectVerifier: body?.useProjectVerifier,
             targetFile: body?.targetFile,
             routingMode: body?.routingMode,
             preferredModelId: body?.preferredModelId,

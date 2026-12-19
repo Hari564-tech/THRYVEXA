@@ -12,7 +12,12 @@ import type { RoutingMode } from "../model-gateway/types.ts";
 import { retrieveScopedContext, saveProjectMemory } from "../project-context/context.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
 import { redactSecrets } from "../security/redact.ts";
-import { runRestrictedCommand, type RunnerResult } from "../terminal/runner.server.ts";
+import type { RunnerResult } from "../terminal/runner.server.ts";
+import {
+  runProjectVerification,
+  type ProjectCheckKind,
+  type ProjectVerificationReport,
+} from "../verifier/project-verifier.server.ts";
 import { recordAgentModelUsage } from "./runs.server.ts";
 
 export const MAX_REPAIR_ITERATIONS = 3;
@@ -53,6 +58,7 @@ export interface AutoRepairReport {
   changeSetIds: string[];
   rollbackAvailable: boolean;
   summary: string;
+  verificationReport?: ProjectVerificationReport | null;
   totalTokens: number;
   totalCostUsd: number;
 }
@@ -62,6 +68,8 @@ export interface RunRepairLoopOptions {
   projectId: string;
   workspaceRoot: string;
   command?: string;
+  checks?: ProjectCheckKind[];
+  useProjectVerifier?: boolean;
   targetFile?: string;
   approved?: boolean;
   routingMode?: RoutingMode;
@@ -101,27 +109,88 @@ function summarizeVerifyFailure(res: RunnerResult): string {
   return redactSecrets(combined.slice(0, 600)) || `Exit code ${res.exitCode ?? "unknown"}`;
 }
 
+function reportToRunnerResult(
+  report: ProjectVerificationReport,
+): RunnerResult {
+  const nonSkipped = report.checks.filter((c) => !c.skipped);
+  const failed = report.failedChecks;
+  const stdout = nonSkipped
+    .map((c) => `[${c.kind.toUpperCase()} ${c.status.toUpperCase()}] ${c.summary}\n${c.stdout}`)
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+  const stderr = failed
+    .map((c) => `[${c.kind.toUpperCase()} FAILED] ${c.summary}\n${c.stderr}`)
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, 8000);
+  return {
+    ok: report.ok,
+    exitCode: report.ok ? 0 : (failed[0]?.exitCode ?? 1),
+    timedOut: false,
+    durationMs: report.durationMs,
+    tier: "workspace_build_test",
+    stdout,
+    stderr,
+    diagnostics: report.diagnostics.map((d) => ({
+      severity: d.severity,
+      file: d.file,
+      line: d.line,
+      column: d.column,
+      message: d.message,
+      source: d.source,
+    })),
+  };
+}
+
 export async function runSelfCorrectionRepairLoop(
   options: RunRepairLoopOptions,
 ): Promise<AutoRepairReport> {
-  const command = options.command?.trim() || "npm run typecheck";
+  const rawCommand = options.command?.trim() || "";
+  const useFullVerifier =
+    options.useProjectVerifier === true ||
+    !rawCommand ||
+    rawCommand === "verify" ||
+    rawCommand === "all";
+  const command = rawCommand || "project-verifier (typecheck/lint/test/build/security)";
   const maxIterations = Math.min(MAX_REPAIR_ITERATIONS, Math.max(1, options.maxIterations ?? MAX_REPAIR_ITERATIONS));
   const iterations: RepairIterationRecord[] = [];
   const appliedChangeSets: ChangeSetRecord[] = [];
   let totalTokens = 0;
   let totalCostUsd = 0;
+  const runVerify = async (): Promise<{ runner: RunnerResult; report: ProjectVerificationReport | null }> => {
+    if (options.verifyFn) return { runner: await options.verifyFn(), report: null };
 
-  const runVerify = async (): Promise<RunnerResult> => {
-    if (options.verifyFn) return options.verifyFn();
-    return runRestrictedCommand({
-      workspaceRoot: options.workspaceRoot,
-      command,
+    if (useFullVerifier) {
+      const report = await runProjectVerification(options.workspaceRoot, {
+        checks: options.checks ?? ["typecheck", "lint", "test", "build", "security"],
+        approved: Boolean(options.approved),
+        timeoutMs: 45_000,
+      });
+      return { runner: reportToRunnerResult(report), report };
+    }
+
+    const lower = rawCommand.toLowerCase();
+    const mappedCheck: Exclude<ProjectCheckKind, "security"> = lower.includes("lint")
+      ? "lint"
+      : lower.includes("build")
+        ? "build"
+        : lower.includes("test")
+          ? "test"
+          : "typecheck";
+    const checks: ProjectCheckKind[] = options.checks ?? [mappedCheck, "security"];
+    const report = await runProjectVerification(options.workspaceRoot, {
+      checks,
+      explicitCommands: { [mappedCheck]: rawCommand },
       approved: Boolean(options.approved),
       timeoutMs: 45_000,
     });
+    return { runner: reportToRunnerResult(report), report };
   };
 
-  let verifyResult = await runVerify();
+  let verifyOutcome = await runVerify();
+  let verifyResult = verifyOutcome.runner;
+  let lastVerificationReport: ProjectVerificationReport | null = verifyOutcome.report;
   if (verifyResult.ok) {
     return {
       ok: true,
@@ -133,7 +202,10 @@ export async function runSelfCorrectionRepairLoop(
       reviewVerdict: null,
       changeSetIds: [],
       rollbackAvailable: false,
-      summary: `Verification "${command}" is already passing cleanly.`,
+      verificationReport: lastVerificationReport,
+      summary: lastVerificationReport
+        ? lastVerificationReport.summary
+        : `Verification "${command}" is already passing cleanly.`,
       totalTokens: 0,
       totalCostUsd: 0,
     };
@@ -286,7 +358,9 @@ export async function runSelfCorrectionRepairLoop(
       continue;
     }
 
-    verifyResult = await runVerify();
+    verifyOutcome = await runVerify();
+    verifyResult = verifyOutcome.runner;
+    lastVerificationReport = verifyOutcome.report;
     iterations.push({
       iteration: iter,
       failureSummary,
@@ -416,6 +490,7 @@ export async function runSelfCorrectionRepairLoop(
     reviewVerdict,
     changeSetIds,
     rollbackAvailable: changeSetIds.length > 0 && !blockedByReview,
+    verificationReport: lastVerificationReport,
     summary,
     totalTokens,
     totalCostUsd,

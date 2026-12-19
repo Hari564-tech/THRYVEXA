@@ -64,6 +64,18 @@ export function validateTaskGraph(tasks: readonly TaskNode[]): PlanValidationRes
   };
 }
 
+/**
+ * Returns tasks ordered by validated topological dependency order, preserving all TaskNode fields (including `modelId`).
+ */
+export function sortTasksTopologically<T extends TaskNode>(tasks: readonly T[]): T[] {
+  const check = validateTaskGraph(tasks);
+  if (!check.valid) return [...tasks];
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  return check.topologicalOrder
+    .map((id) => byId.get(id))
+    .filter((t): t is T => Boolean(t));
+}
+
 function normalizeWritePath(raw: string): string {
   return raw.replace(/\\/g, "/").replace(/^\.\//, "").replace(/\/+$/, "").toLowerCase();
 }

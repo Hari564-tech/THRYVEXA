@@ -20,6 +20,7 @@ export const TaskNodeSchema = z.object({
   title: z.string().min(1).max(200),
   description: z.string().max(4000).default(""),
   assignedAgent: AgentIdSchema,
+  modelId: z.string().max(140).nullable().optional(),
   dependsOn: z.array(z.string()).default([]),
   writePaths: z.array(z.string()).default([]),
   verificationStage: z.enum(VERIFICATION_STATES).default("planned"),

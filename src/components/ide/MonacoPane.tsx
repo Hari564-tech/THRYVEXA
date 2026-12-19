@@ -4,6 +4,7 @@ import {
   Columns2,
   Eye,
   FileCode,
+  GitCompare,
   Redo2,
   RotateCcw,
   Save,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import type { editor } from "monaco-editor";
 import { toast } from "sonner";
+import { DiffReviewPanel } from "@/components/ide/DiffReviewPanel";
 import { useIdeStore } from "@/lib/ide-store";
 import { usePreferencesStore } from "@/lib/preferences-store";
 import { useTYC } from "@/lib/store";
@@ -150,6 +152,7 @@ export function MonacoPane() {
 
   const [monacoUi, setMonacoUi] = useState<MonacoComponents | null>(null);
   const [monacoError, setMonacoError] = useState<string | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
 
   const activeTab = tabs.find((t) => t.path === activeTabPath) ?? null;
@@ -233,6 +236,21 @@ export function MonacoPane() {
               );
             })
           )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-1 border-l border-line px-2">
+          <button
+            type="button"
+            onClick={() => setReviewOpen((v) => !v)}
+            className={cn(
+              "inline-flex h-6 items-center gap-1 rounded px-2 text-[11px]",
+              reviewOpen ? "bg-accent text-accent-fg" : "text-mist hover:bg-raised hover:text-ink",
+            )}
+            title="Review unified diffs, ChangeSets, Apply/Reject/Rollback"
+          >
+            <GitCompare className="size-3" />
+            Review Diffs
+          </button>
         </div>
 
         {activeTab ? (
@@ -367,7 +385,9 @@ export function MonacoPane() {
 
       {/* Main Editor Canvas */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {!activeTab ? (
+        {reviewOpen ? (
+          <DiffReviewPanel filterPath={activeTab?.path} />
+        ) : !activeTab ? (
           <div className="custom-scroll flex h-full flex-col justify-center overflow-y-auto px-6 py-8">
             <div className="tvx-panel-enter mx-auto w-full max-w-xl">
               <div className="font-mono text-[11px] font-semibold tracking-widest text-accent uppercase">

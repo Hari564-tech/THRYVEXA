@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { z } from "zod";
+import { isCriticalConfigPath } from "../agent-runtime/workspace-agent.server.ts";
 import { findSpecializedAgent } from "../agents/catalog.ts";
 import type { AgentToolPermission, SpecializedAgentId } from "../agents/types.ts";
 import {
@@ -14,7 +15,24 @@ import {
   writeWorkspaceFileMutation,
 } from "../file-system/workspace-writer.server.ts";
 import { createLocalGitCommit, getWorkspaceGitStatus, pushBranchWithApproval } from "../git/git.server.ts";
+import {
+  discoverAgentMcpTools,
+  executeMcpTargetTool,
+  McpApprovalRequiredError,
+} from "../integrations/mcp-client.server.ts";
+import { getMcpServerWithSecrets } from "../integrations/mcp-store.server.ts";
+import {
+  executePluginTool,
+  listPluginAgentTools,
+  resolvePluginToolByQualifiedName,
+} from "../plugins/registry.server.ts";
 import type { SqlClient } from "../projects/projects.server.ts";
+import {
+  computeApprovalArtifactHash,
+  createApprovalRequest,
+  requireApprovedArtifact,
+} from "../security/approvals.server.ts";
+import { classifyCommand } from "../security/command-policy.ts";
 import { isProtectedWorkspacePath, resolveSafeWorkspacePath } from "../security/path-guard.ts";
 import { redactSecrets } from "../security/redact.ts";
 import { runRestrictedCommand } from "../terminal/runner.server.ts";
@@ -35,6 +53,7 @@ export class AciApprovalRequiredError extends Error {
   readonly target: string;
   readonly artifactHash: string;
   readonly actionType: string;
+  readonly approvalId?: string;
 
   constructor(opts: {
     message: string;
@@ -42,6 +61,7 @@ export class AciApprovalRequiredError extends Error {
     target: string;
     artifactHash: string;
     actionType: string;
+    approvalId?: string;
   }) {
     super(opts.message);
     this.name = "AciApprovalRequiredError";
@@ -49,6 +69,7 @@ export class AciApprovalRequiredError extends Error {
     this.target = opts.target;
     this.artifactHash = opts.artifactHash;
     this.actionType = opts.actionType;
+    this.approvalId = opts.approvalId;
   }
 }
 
@@ -222,8 +243,60 @@ export const ACI_TOOL_CATALOG: Record<AciToolName, AciToolSpec> = {
 
 async function resolveSql(sqlOverride?: SqlClient): Promise<SqlClient> {
   if (sqlOverride) return sqlOverride;
-  const { getSql } = await import("@/lib/db");
+  const { getSql } = await import("../../lib/db.ts");
   return getSql();
+}
+
+export interface LoopAvailableTool {
+  name: string;
+  kind: "aci" | "mcp" | "plugin";
+  authorityLevel: AuthorityLevel;
+  description: string;
+}
+
+export async function listAvailableLoopTools(opts: {
+  userId: string;
+  mcpServerIds?: string[];
+  maxAuthorityLevel?: AuthorityLevel;
+  sqlOverride?: SqlClient;
+  fetchImpl?: typeof fetch;
+}): Promise<LoopAvailableTool[]> {
+  const maxAuth = opts.maxAuthorityLevel ?? 3;
+  const out: LoopAvailableTool[] = Object.values(ACI_TOOL_CATALOG)
+    .filter((spec) => spec.authorityLevel <= maxAuth)
+    .map((spec) => ({
+      name: spec.name,
+      kind: "aci",
+      authorityLevel: spec.authorityLevel,
+      description: spec.description,
+    }));
+
+  const mcpTools = await discoverAgentMcpTools(opts.userId, {
+    serverIds: opts.mcpServerIds?.length ? opts.mcpServerIds : undefined,
+    sql: opts.sqlOverride,
+    fetchImpl: opts.fetchImpl,
+  }).catch(() => []);
+  for (const mt of mcpTools) {
+    const auth: AuthorityLevel =
+      mt.approvalPolicy === "always" || (mt.approvalPolicy === "mutating" && mt.isMutating) ? 4 : 1;
+    out.push({
+      name: mt.qualifiedName,
+      kind: "mcp",
+      authorityLevel: auth,
+      description: `MCP (${mt.serverName}): ${mt.description}`,
+    });
+  }
+
+  for (const pt of listPluginAgentTools()) {
+    out.push({
+      name: pt.agentToolName,
+      kind: "plugin",
+      authorityLevel: pt.authorityLevel,
+      description: `Plugin (${pt.pluginId}): ${pt.description}`,
+    });
+  }
+
+  return out;
 }
 
 function fileHashOrZero(workspaceRoot: string, relPath?: string): string {
@@ -306,11 +379,14 @@ export async function executeAciTool(opts: {
   userId: string;
   agentId: SpecializedAgentId;
   workspaceRoot: string;
-  toolName: AciToolName;
+  toolName: AciToolName | string;
   args: Record<string, unknown>;
   maxAuthorityLevel?: AuthorityLevel;
   approvedActions?: ReadonlyMap<string, string>; // key -> approved artifactHash
+  approvalId?: string | null;
+  mcpServerIds?: string[];
   sqlOverride?: SqlClient;
+  fetchImpl?: typeof fetch;
 }): Promise<{
   ok: boolean;
   data: Record<string, unknown>;
@@ -319,37 +395,312 @@ export async function executeAciTool(opts: {
   changeOp?: "create" | "edit" | "write" | "delete";
   observation: LoopObservationRecord;
 }> {
-  const spec = ACI_TOOL_CATALOG[opts.toolName];
-  if (!spec) throw new Error(`Unknown ACI tool: ${String(opts.toolName)}`);
+  const isMcpTool = opts.toolName.startsWith("mcp__");
+  const isPluginTool = opts.toolName.startsWith("plugin__");
+  const spec = !isMcpTool && !isPluginTool ? ACI_TOOL_CATALOG[opts.toolName as AciToolName] : undefined;
+  if (!isMcpTool && !isPluginTool && !spec) {
+    throw new Error(`Unknown ACI tool: ${String(opts.toolName)}`);
+  }
 
   const agent = findSpecializedAgent(opts.agentId);
+  const maxAuth = opts.maxAuthorityLevel ?? 3;
+  const rawPath = typeof opts.args.path === "string" ? opts.args.path.trim() : "";
+
+  if (isMcpTool) {
+    if (opts.agentId !== "supervisor" && !agent.toolPermissions.includes("mcp_scoped_call")) {
+      throw new AciPermissionError(
+        `Agent @${opts.agentId} lacks required permission "mcp_scoped_call" for MCP tool "${opts.toolName}".`,
+        4,
+      );
+    }
+    const discovered = await discoverAgentMcpTools(opts.userId, {
+      serverIds: opts.mcpServerIds?.length ? opts.mcpServerIds : undefined,
+      sql: opts.sqlOverride,
+      fetchImpl: opts.fetchImpl,
+    });
+    const mcpSpec = discovered.find((t) => t.qualifiedName === opts.toolName);
+    if (!mcpSpec) {
+      throw new Error(`MCP tool "${opts.toolName}" is not bound or enabled.`);
+    }
+    const mcpAuth: AuthorityLevel =
+      mcpSpec.approvalPolicy === "always" || (mcpSpec.approvalPolicy === "mutating" && mcpSpec.isMutating) ? 4 : 1;
+    const artifactHash = computeApprovalArtifactHash({
+      serverId: mcpSpec.serverId,
+      toolName: mcpSpec.toolName,
+      args: opts.args,
+    });
+    const approvalKey = `${opts.toolName}:${mcpSpec.serverId}`;
+    const preApproved =
+      Boolean(opts.approvedActions?.get(approvalKey) === artifactHash) ||
+      Boolean(opts.approvedActions?.get(opts.toolName) === artifactHash);
+
+    if (mcpAuth > maxAuth && !preApproved && !opts.approvalId) {
+      const approval = await createApprovalRequest(
+        {
+          userId: opts.userId,
+          projectId: opts.projectId,
+          source: "mcp",
+          runId: opts.runId,
+          actionType: "mcp_tool_call",
+          authorityLevel: mcpAuth,
+          target: opts.toolName,
+          payloadPreview: redactSecrets(JSON.stringify(opts.args, null, 2)),
+          artifactHash,
+        },
+        opts.sqlOverride,
+      );
+      throw new AciApprovalRequiredError({
+        message: `Authority Level ${mcpAuth} (${opts.toolName}) requires explicit human approval.`,
+        authorityLevel: mcpAuth,
+        target: opts.toolName,
+        artifactHash,
+        actionType: opts.toolName,
+        approvalId: approval.id,
+      });
+    }
+
+    const startedAt = Date.now();
+    try {
+      const resolvedServer = await getMcpServerWithSecrets(mcpSpec.serverId, opts.userId, opts.sqlOverride);
+      const mcpRes = await executeMcpTargetTool({
+        target: resolvedServer.target,
+        toolName: mcpSpec.toolName,
+        args: opts.args,
+        userId: opts.userId,
+        projectId: opts.projectId,
+        runId: opts.runId,
+        approvalId: opts.approvalId,
+        approved: preApproved,
+        sql: opts.sqlOverride,
+        fetchImpl: opts.fetchImpl,
+      });
+      const summary = mcpRes.ok
+        ? `MCP ${mcpSpec.serverName}/${mcpSpec.toolName} succeeded.`
+        : mcpRes.error || `MCP ${mcpSpec.toolName} failed.`;
+      const observation = await recordLoopObservation(
+        {
+          runId: opts.runId,
+          taskId: opts.taskId ?? null,
+          projectId: opts.projectId,
+          agentId: opts.agentId,
+          toolName: opts.toolName,
+          authorityLevel: mcpAuth,
+          inputSummary: JSON.stringify(opts.args),
+          outputSummary: summary,
+          ok: mcpRes.ok,
+          exitCode: mcpRes.ok ? 0 : 1,
+          fileHashesAfter: {},
+          durationMs: Date.now() - startedAt,
+        },
+        opts.sqlOverride,
+      );
+      return {
+        ok: mcpRes.ok,
+        data: { output: mcpRes.output, logs: mcpRes.logs ?? [], error: mcpRes.error },
+        summary,
+        observation,
+      };
+    } catch (err) {
+      if (err instanceof McpApprovalRequiredError) {
+        const reqErr = new AciApprovalRequiredError({
+          message: err.message,
+          authorityLevel: mcpAuth,
+          target: opts.toolName,
+          artifactHash: err.artifactHash ?? artifactHash,
+          actionType: opts.toolName,
+          approvalId: err.approvalId,
+        });
+        await recordLoopObservation(
+          {
+            runId: opts.runId,
+            taskId: opts.taskId ?? null,
+            projectId: opts.projectId,
+            agentId: opts.agentId,
+            toolName: opts.toolName,
+            authorityLevel: mcpAuth,
+            inputSummary: JSON.stringify(opts.args),
+            outputSummary: reqErr.message,
+            ok: false,
+            exitCode: 403,
+            fileHashesAfter: {},
+            durationMs: Date.now() - startedAt,
+          },
+          opts.sqlOverride,
+        );
+        throw reqErr;
+      }
+      throw err;
+    }
+  }
+
+  if (isPluginTool) {
+    const resolvedPlugin = resolvePluginToolByQualifiedName(opts.toolName);
+    if (!resolvedPlugin) {
+      throw new Error(`Plugin tool "${opts.toolName}" was not found.`);
+    }
+    const pluginAuth = resolvedPlugin.tool.authorityLevel;
+    const artifactHash = computeApprovalArtifactHash({
+      pluginId: resolvedPlugin.adapter.id,
+      toolName: resolvedPlugin.tool.name,
+      args: opts.args,
+    });
+    if (
+      (pluginAuth > maxAuth || resolvedPlugin.tool.requiresApproval) &&
+      !opts.approvalId &&
+      opts.approvedActions?.get(`${opts.toolName}:${resolvedPlugin.adapter.id}`) !== artifactHash &&
+      opts.approvedActions?.get(opts.toolName) !== artifactHash
+    ) {
+      const approval = await createApprovalRequest(
+        {
+          userId: opts.userId,
+          projectId: opts.projectId,
+          source: "plugin",
+          runId: opts.runId,
+          actionType: resolvedPlugin.tool.qualifiedName,
+          authorityLevel: pluginAuth,
+          target: resolvedPlugin.tool.qualifiedName,
+          payloadPreview: redactSecrets(JSON.stringify(opts.args, null, 2)),
+          artifactHash,
+        },
+        opts.sqlOverride,
+      );
+      const reqErr = new AciApprovalRequiredError({
+        message: `Plugin tool "${resolvedPlugin.tool.qualifiedName}" requires explicit human approval.`,
+        authorityLevel: pluginAuth,
+        target: resolvedPlugin.tool.qualifiedName,
+        artifactHash,
+        actionType: resolvedPlugin.tool.qualifiedName,
+        approvalId: approval.id,
+      });
+      await recordLoopObservation(
+        {
+          runId: opts.runId,
+          taskId: opts.taskId ?? null,
+          projectId: opts.projectId,
+          agentId: opts.agentId,
+          toolName: opts.toolName,
+          authorityLevel: pluginAuth,
+          inputSummary: JSON.stringify(opts.args),
+          outputSummary: reqErr.message,
+          ok: false,
+          exitCode: 403,
+          fileHashesAfter: {},
+          durationMs: 0,
+        },
+        opts.sqlOverride,
+      );
+      throw reqErr;
+    }
+
+    const startedAt = Date.now();
+    const pluginRes = await executePluginTool({
+      pluginId: resolvedPlugin.adapter.id,
+      toolName: resolvedPlugin.tool.name,
+      userId: opts.userId,
+      args: opts.args,
+      projectId: opts.projectId,
+      runId: opts.runId,
+      approvalId: opts.approvalId,
+      sql: opts.sqlOverride,
+      fetchImpl: opts.fetchImpl,
+    });
+    if (pluginRes.requiresApproval) {
+      throw new AciApprovalRequiredError({
+        message: pluginRes.summary,
+        authorityLevel: pluginAuth,
+        target: resolvedPlugin.tool.qualifiedName,
+        artifactHash: pluginRes.artifactHash ?? artifactHash,
+        actionType: resolvedPlugin.tool.qualifiedName,
+        approvalId: pluginRes.approvalId,
+      });
+    }
+    const observation = await recordLoopObservation(
+      {
+        runId: opts.runId,
+        taskId: opts.taskId ?? null,
+        projectId: opts.projectId,
+        agentId: opts.agentId,
+        toolName: opts.toolName,
+        authorityLevel: pluginAuth,
+        inputSummary: JSON.stringify(opts.args),
+        outputSummary: pluginRes.summary,
+        ok: pluginRes.ok,
+        exitCode: pluginRes.ok ? 0 : 1,
+        fileHashesAfter: {},
+        durationMs: Date.now() - startedAt,
+      },
+      opts.sqlOverride,
+    );
+    return {
+      ok: pluginRes.ok,
+      data: { data: pluginRes.data, logs: pluginRes.logs, error: pluginRes.error },
+      summary: pluginRes.summary,
+      observation,
+    };
+  }
+
+  // Standard ACI tool branch
   if (
     opts.agentId !== "supervisor" &&
-    !agent.toolPermissions.includes(spec.requiredPermission) &&
-    !(opts.agentId === "debugger" && spec.requiredPermission === "workspace_write")
+    !agent.toolPermissions.includes(spec!.requiredPermission) &&
+    !(opts.agentId === "debugger" && spec!.requiredPermission === "workspace_write")
   ) {
     throw new AciPermissionError(
-      `Agent @${opts.agentId} lacks required permission "${spec.requiredPermission}" for tool "${spec.name}".`,
-      spec.authorityLevel,
+      `Agent @${opts.agentId} lacks required permission "${spec!.requiredPermission}" for tool "${spec!.name}".`,
+      spec!.authorityLevel,
     );
   }
 
-  const maxAuth = opts.maxAuthorityLevel ?? 3;
-  const rawPath = typeof opts.args.path === "string" ? opts.args.path.trim() : "";
   const isProtected = rawPath ? isProtectedWorkspacePath(rawPath).protected : false;
-  const effectiveAuthority: AuthorityLevel = isProtected || spec.name === "delete_file" ? 5 : spec.authorityLevel;
+  let existingCriticalOverwrite = false;
+  if (
+    rawPath &&
+    (spec!.name === "create_file" || spec!.name === "apply_patch" || spec!.name === "replace_range") &&
+    isCriticalConfigPath(rawPath)
+  ) {
+    try {
+      const safe = resolveSafeWorkspacePath(opts.workspaceRoot, rawPath);
+      existingCriticalOverwrite = existsSync(safe.absolutePath);
+    } catch {
+      existingCriticalOverwrite = false;
+    }
+  }
+  const cmdRequiresApproval =
+    spec!.name === "run_allowed_command" &&
+    typeof opts.args.command === "string" &&
+    classifyCommand(opts.args.command).tier === "approval_required";
+
+  const effectiveAuthority: AuthorityLevel =
+    isProtected || spec!.name === "delete_file"
+      ? 5
+      : existingCriticalOverwrite || cmdRequiresApproval
+        ? 4
+        : spec!.authorityLevel;
 
   if (effectiveAuthority > maxAuth) {
-    const approvalKey = `${spec.name}:${rawPath || "*"}`;
+    const approvalKey = `${spec!.name}:${rawPath || "*"}`;
     const currentHash = fileHashOrZero(opts.workspaceRoot, rawPath || undefined);
-    const approvedHash = opts.approvedActions?.get(approvalKey) ?? opts.approvedActions?.get(spec.name);
-    if (!approvedHash || approvedHash !== currentHash) {
+    const approvedHash = opts.approvedActions?.get(approvalKey) ?? opts.approvedActions?.get(spec!.name);
+    let verifiedViaUnifiedApproval = false;
+    if (opts.approvalId?.trim()) {
+      await requireApprovedArtifact(
+        {
+          approvalId: opts.approvalId.trim(),
+          userId: opts.userId,
+          artifactHash: currentHash,
+          source: "loop_engine",
+        },
+        opts.sqlOverride,
+      );
+      verifiedViaUnifiedApproval = true;
+    }
+    if (!verifiedViaUnifiedApproval && (!approvedHash || approvedHash !== currentHash)) {
       throw new AciApprovalRequiredError({
-        message: `Authority Level ${effectiveAuthority} (${spec.name}${rawPath ? ` on ${rawPath}` : ""}) requires explicit human approval.`,
+        message: `Authority Level ${effectiveAuthority} (${spec!.name}${rawPath ? ` on ${rawPath}` : ""}) requires explicit human approval.`,
         authorityLevel: effectiveAuthority,
-        target: rawPath || spec.name,
+        target: rawPath || spec!.name,
         artifactHash: currentHash,
-        actionType: spec.name,
+        actionType: spec!.name,
       });
     }
   }
@@ -364,7 +715,7 @@ export async function executeAciTool(opts: {
   const hashesAfter: Record<string, string> = {};
 
   try {
-    switch (opts.toolName) {
+    switch (opts.toolName as AciToolName) {
       case "list_directory": {
         const depth = Math.min(8, Math.max(1, Number(opts.args.maxDepth ?? 4) || 4));
         const tree = listWorkspaceTree(opts.workspaceRoot, depth);
@@ -602,7 +953,7 @@ export async function executeAciTool(opts: {
           taskId: opts.taskId ?? null,
           projectId: opts.projectId,
           agentId: opts.agentId,
-          toolName: opts.toolName,
+          toolName: spec!.name,
           authorityLevel: effectiveAuthority,
           inputSummary: JSON.stringify(opts.args),
           outputSummary: err.message,
@@ -627,7 +978,7 @@ export async function executeAciTool(opts: {
       taskId: opts.taskId ?? null,
       projectId: opts.projectId,
       agentId: opts.agentId,
-      toolName: opts.toolName,
+      toolName: spec!.name,
       authorityLevel: effectiveAuthority,
       inputSummary: JSON.stringify(opts.args),
       outputSummary: summary,

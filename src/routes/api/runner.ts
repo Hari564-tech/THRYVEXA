@@ -1,7 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { UnauthorizedError } from "@/lib/auth/verify.server";
+import { getSql } from "@/lib/db";
 import { ensureProjectUserProfile } from "@/modules/projects/projects.server";
+import {
+  ApprovalConflictError,
+  ApprovalDeniedError,
+  ApprovalNotFoundError,
+  computeApprovalArtifactHash,
+  createApprovalRequest,
+  requireApprovedArtifact,
+} from "@/modules/security/approvals.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
+import { classifyCommandWithAuthority } from "@/modules/security/command-policy";
 import { PathSecurityError } from "@/modules/security/path-guard";
 import {
   enforceUserAndIpRateLimit,
@@ -15,7 +25,6 @@ import {
   runRestrictedCommand,
 } from "@/modules/terminal/runner.server";
 import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
-import { getSql } from "@/lib/db";
 
 const SSE_HEADERS = {
   "Content-Type": "text/event-stream; charset=utf-8",
@@ -41,7 +50,9 @@ export const Route = createFileRoute("/api/runner")({
         const body = (await request.json().catch(() => null)) as {
           command?: string;
           cwd?: string;
+          projectId?: string | null;
           approved?: boolean;
+          approvalId?: string | null;
           stream?: boolean;
           timeoutMs?: number;
         } | null;
@@ -65,6 +76,78 @@ export const Route = createFileRoute("/api/runner")({
           body?.stream === true || request.headers.get("accept")?.includes("text/event-stream");
 
         const activeRoot = resolveActiveWorkspaceRoot();
+        const relativeCwd = body?.cwd?.trim() || ".";
+        const verdict = classifyCommandWithAuthority(command);
+
+        if (verdict.tier === "blocked") {
+          await recordRunnerAudit(user.id, command, "blocked", false, sql);
+          return Response.json(
+            { ok: false, tier: "blocked", authorityLevel: verdict.authorityLevel, error: verdict.reason },
+            { status: 403 },
+          );
+        }
+
+        let hitlApproved = false;
+        if (verdict.authorityLevel >= 3) {
+          const artifactHash = computeApprovalArtifactHash({
+            command,
+            cwd: relativeCwd,
+          });
+          if (body?.approvalId?.trim()) {
+            try {
+              await requireApprovedArtifact(
+                {
+                  approvalId: body.approvalId.trim(),
+                  userId: user.id,
+                  artifactHash,
+                  source: "terminal",
+                },
+                sql,
+              );
+              hitlApproved = true;
+            } catch (err) {
+              if (err instanceof ApprovalNotFoundError) {
+                return Response.json({ ok: false, error: err.message }, { status: 404 });
+              }
+              if (err instanceof ApprovalConflictError) {
+                return Response.json({ ok: false, error: err.message }, { status: 409 });
+              }
+              if (err instanceof ApprovalDeniedError) {
+                return Response.json({ ok: false, error: err.message }, { status: 403 });
+              }
+              return Response.json(
+                { ok: false, error: redactSecrets(err instanceof Error ? err.message : "Approval check failed.") },
+                { status: 403 },
+              );
+            }
+          } else {
+            const approval = await createApprovalRequest(
+              {
+                userId: user.id,
+                projectId: body?.projectId ?? null,
+                source: "terminal",
+                actionType: "command_execution",
+                authorityLevel: verdict.authorityLevel,
+                target: command,
+                payloadPreview: `cwd: ${relativeCwd}\ncommand: ${command}`,
+                artifactHash,
+              },
+              sql,
+            );
+            return Response.json(
+              {
+                ok: false,
+                requiresApproval: true,
+                approvalId: approval.id,
+                artifactHash,
+                authorityLevel: verdict.authorityLevel,
+                tier: "approval_required",
+                error: verdict.reason,
+              },
+              { status: 409 },
+            );
+          }
+        }
 
         if (!wantsStream) {
           try {
@@ -72,7 +155,7 @@ export const Route = createFileRoute("/api/runner")({
               workspaceRoot: activeRoot,
               command,
               relativeCwd: body?.cwd,
-              approved: Boolean(body?.approved),
+              approved: hitlApproved,
               timeoutMs: body?.timeoutMs,
               signal: request.signal,
             });
@@ -119,7 +202,7 @@ export const Route = createFileRoute("/api/runner")({
                 workspaceRoot: activeRoot,
                 command,
                 relativeCwd: body?.cwd,
-                approved: Boolean(body?.approved),
+                approved: hitlApproved,
                 timeoutMs: body?.timeoutMs,
                 signal: request.signal,
                 onChunk: (channel, text) => send({ type: "chunk", channel, text }),

@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SqlClient } from "../projects/projects.server.ts";
-import { classifyCommand } from "../security/command-policy.ts";
+import {
+  computeApprovalArtifactHash,
+  requireApprovedArtifact,
+} from "../security/approvals.server.ts";
+import { classifyCommand, classifyCommandWithAuthority } from "../security/command-policy.ts";
 import { isProtectedWorkspacePath, resolveSafeWorkspacePath } from "../security/path-guard.ts";
 import { redactSecrets } from "../security/redact.ts";
 
@@ -19,9 +23,13 @@ export class CommandBlockedError extends Error {
 export class CommandApprovalRequiredError extends Error {
   readonly status = 409;
   readonly tier = "approval_required" as const;
-  constructor(message: string) {
+  readonly approvalId?: string;
+  readonly artifactHash?: string;
+  constructor(message: string, approvalId?: string, artifactHash?: string) {
     super(message);
     this.name = "CommandApprovalRequiredError";
+    this.approvalId = approvalId;
+    this.artifactHash = artifactHash;
   }
 }
 
@@ -425,18 +433,37 @@ export async function runRestrictedCommand(options: {
   command: string;
   relativeCwd?: string;
   approved?: boolean;
+  approvalId?: string | null;
+  userId?: string;
+  sqlOverride?: SqlClient;
   timeoutMs?: number;
   signal?: AbortSignal;
   onChunk?: (channel: "stdout" | "stderr", chunk: string) => void;
 }): Promise<RunnerResult> {
   const trimmed = options.command.trim();
-  const verdict = classifyCommand(trimmed);
+  const verdict = classifyCommandWithAuthority(trimmed);
 
   if (verdict.tier === "blocked") {
     throw new CommandBlockedError(verdict.reason);
   }
-  if (verdict.tier === "approval_required" && !options.approved) {
-    throw new CommandApprovalRequiredError(verdict.reason);
+  if (verdict.authorityLevel >= 3) {
+    if (options.approvalId && options.userId) {
+      const artifactHash = computeApprovalArtifactHash({
+        command: trimmed,
+        cwd: options.relativeCwd?.trim() || ".",
+      });
+      await requireApprovedArtifact(
+        {
+          approvalId: options.approvalId,
+          userId: options.userId,
+          artifactHash,
+          source: "terminal",
+        },
+        options.sqlOverride,
+      );
+    } else if (!options.approved) {
+      throw new CommandApprovalRequiredError(verdict.reason);
+    }
   }
 
   let cwd = options.workspaceRoot;
@@ -555,6 +582,8 @@ export async function runRestrictedCommand(options: {
     });
   });
 }
+
+export const runIdeCommand = runRestrictedCommand;
 
 export async function recordRunnerAudit(
   userId: string,

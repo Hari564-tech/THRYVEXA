@@ -7,7 +7,9 @@ import {
   getLoopRunDetail,
 } from "@/modules/loop-engine/controller.server";
 import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
+import { updateTaskState } from "@/modules/orchestrator/runs.server";
 import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
+import { listApprovalRequests } from "@/modules/security/approvals.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
 import { redactSecrets } from "@/modules/security/redact";
 import { getUserSettings } from "@/modules/settings/user-settings.server";
@@ -37,7 +39,10 @@ export const Route = createFileRoute("/api/loop/runs/$id")({
           const user = await requireApiUser(request);
           const sql = await getSql();
           const detail = await getLoopRunDetail(user.id, params.id, sql);
-          return Response.json({ ok: true, detail });
+          const approvals =
+            detail.unifiedApprovals ??
+            (await listApprovalRequests(user.id, { runId: params.id }, sql).catch(() => []));
+          return Response.json({ ok: true, detail, approvals });
         } catch (err) {
           return replyErr(err);
         }
@@ -52,9 +57,10 @@ export const Route = createFileRoute("/api/loop/runs/$id")({
         }
 
         const body = (await request.json().catch(() => null)) as {
-          action?: "pause" | "cancel" | "resume" | "retry_task" | "approve" | "deny";
+          action?: "pause" | "cancel" | "resume" | "retry_task" | "approve" | "deny" | "set_task_model";
           approvalId?: string;
           taskId?: string;
+          modelId?: string | null;
           preferredModelId?: string;
         } | null;
 
@@ -85,6 +91,24 @@ export const Route = createFileRoute("/api/loop/runs/$id")({
           );
           const preferredModelId =
             body.preferredModelId || (!hasCloud && defaultOllama ? `ollama/${defaultOllama}` : undefined);
+
+          if (body.action === "set_task_model") {
+            if (!body.taskId) {
+              return Response.json({ ok: false, error: "taskId is required." }, { status: 400 });
+            }
+            const current = await getLoopRunDetail(user.id, params.id, sql);
+            const target = current.tasks.find((t) => t.id === body.taskId);
+            if (!target) {
+              return Response.json({ ok: false, error: "Task not found in run." }, { status: 404 });
+            }
+            await updateTaskState(
+              target.id,
+              { modelId: body.modelId ? body.modelId.trim() : null },
+              sql,
+            );
+            const detail = await getLoopRunDetail(user.id, params.id, sql);
+            return Response.json({ ok: true, detail });
+          }
 
           if (body.action === "approve" || body.action === "deny") {
             if (!body.approvalId) {

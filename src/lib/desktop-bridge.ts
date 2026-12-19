@@ -30,6 +30,51 @@ export interface DesktopUpdateStatus {
   checkedAt?: string;
 }
 
+export interface DesktopVaultStatus {
+  ok: boolean;
+  backend: "os-keychain" | "local-keyfile";
+  encryptionAvailable: boolean;
+  initialized: boolean;
+  keyPath: string;
+}
+
+export interface DesktopPreviewBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface DesktopPreviewConsoleEntry {
+  id: string;
+  level: "verbose" | "info" | "warning" | "error";
+  message: string;
+  line: number;
+  sourceId: string;
+  timestamp: number;
+}
+
+export interface DesktopPreviewNetworkEntry {
+  id: string;
+  url: string;
+  method: string;
+  resourceType: string;
+  statusCode: number;
+  ok: boolean;
+  error?: string;
+  timestamp: number;
+}
+
+export interface DesktopTerminalSummary {
+  id: string;
+  title: string;
+  cwd: string;
+  shell: string;
+  status: "running" | "exited";
+  exitCode: number | null;
+  createdAt: number;
+}
+
 export type DesktopMenuCommand =
   | { type: "open-folder" }
   | { type: "open-recent"; path: string }
@@ -67,9 +112,55 @@ export interface NexusDesktopBridge {
   checkForUpdates: () => Promise<DesktopUpdateStatus>;
   downloadUpdate: () => Promise<DesktopUpdateStatus>;
   installUpdateAndRestart: () => Promise<boolean>;
+
+  getVaultStatus?: () => Promise<DesktopVaultStatus>;
+  encryptWithKeychain?: (
+    plaintext: string,
+  ) => Promise<{ ok: boolean; ciphertext: string; backend: "os-keychain" | "local-keyfile" }>;
+  decryptWithKeychain?: (ciphertext: string) => Promise<string | null>;
+
+  previewNavigate?: (payload: {
+    url: string;
+    bounds?: DesktopPreviewBounds;
+    visible?: boolean;
+  }) => Promise<{ ok: boolean; url?: string; partition?: string; error?: string }>;
+  previewSetBounds?: (bounds: DesktopPreviewBounds) => Promise<{ ok: boolean }>;
+  previewSetVisible?: (visible: boolean) => Promise<{ ok: boolean; visible: boolean }>;
+  previewReload?: () => Promise<{ ok: boolean; error?: string }>;
+  previewClose?: () => Promise<{ ok: boolean }>;
+  previewGetState?: () => Promise<{
+    ok: boolean;
+    mounted: boolean;
+    visible: boolean;
+    url: string;
+    partition: string;
+  }>;
+
+  terminalCreate?: (opts?: {
+    title?: string;
+    cwd?: string;
+  }) => Promise<{ ok: boolean; session?: DesktopTerminalSummary; error?: string }>;
+  terminalWrite?: (id: string, input: string) => Promise<{ ok: boolean; error?: string }>;
+  terminalRead?: (
+    id: string,
+  ) => Promise<{ ok: boolean; session?: DesktopTerminalSummary; lines?: string[]; error?: string }>;
+  terminalList?: () => Promise<{ ok: boolean; sessions: DesktopTerminalSummary[] }>;
+  terminalClose?: (id: string) => Promise<{ ok: boolean; error?: string }>;
+
   onMenuCommand: (listener: (command: DesktopMenuCommand) => void) => () => void;
   onUpdateStatus: (listener: (status: DesktopUpdateStatus) => void) => () => void;
+  onPreviewConsole?: (listener: (entry: DesktopPreviewConsoleEntry) => void) => () => void;
+  onPreviewNetwork?: (listener: (entry: DesktopPreviewNetworkEntry) => void) => () => void;
+  onPreviewNavigated?: (
+    listener: (info: { url: string; title?: string; loaded?: boolean }) => void,
+  ) => () => void;
+  onTerminalData?: (
+    listener: (payload: { id: string; channel: "stdout" | "stderr"; text: string }) => void,
+  ) => () => void;
+  onTerminalExit?: (listener: (payload: { id: string; exitCode: number | null }) => void) => () => void;
 }
+
+export type ThryvexaDesktopBridge = NexusDesktopBridge;
 
 declare global {
   interface Window {
@@ -78,11 +169,15 @@ declare global {
   }
 }
 
-export function getNexusDesktop(): NexusDesktopBridge | null {
+export function getThryvexaDesktop(): NexusDesktopBridge | null {
   if (typeof window === "undefined") return null;
   const bridge = window.thryvexaDesktop ?? window.nexusDesktop;
   if (!bridge || bridge.isDesktop !== true) return null;
   return bridge;
+}
+
+export function getNexusDesktop(): NexusDesktopBridge | null {
+  return getThryvexaDesktop();
 }
 
 /**
@@ -92,9 +187,13 @@ export function getNexusDesktop(): NexusDesktopBridge | null {
 export function useNexusDesktop(): NexusDesktopBridge | null {
   const [desktop, setDesktop] = useState<NexusDesktopBridge | null>(null);
   useEffect(() => {
-    setDesktop(getNexusDesktop());
+    setDesktop(getThryvexaDesktop());
   }, []);
   return desktop;
+}
+
+export function useThryvexaDesktop(): NexusDesktopBridge | null {
+  return useNexusDesktop();
 }
 
 export async function switchDesktopWorkspaceFolder(folderPath: string): Promise<{
@@ -102,7 +201,7 @@ export async function switchDesktopWorkspaceFolder(folderPath: string): Promise<
   path?: string;
   error?: string;
 }> {
-  const desktop = getNexusDesktop();
+  const desktop = getThryvexaDesktop();
   if (!desktop) return { ok: false, error: "Desktop bridge unavailable." };
 
   const ipcRes = await desktop.setActiveWorkspace(folderPath);

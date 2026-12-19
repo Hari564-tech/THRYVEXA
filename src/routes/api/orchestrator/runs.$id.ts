@@ -1,7 +1,9 @@
+import { mkdirSync } from "node:fs";
 import { createFileRoute } from "@tanstack/react-router";
 import { UnauthorizedError } from "@/lib/auth/verify.server";
-import { env } from "@/lib/env.server";
-import { extractOpenRouterByokKey } from "@/modules/model-gateway/executor.server";
+import { getSql } from "@/lib/db";
+import { loadMergedGatewayKeys } from "@/modules/model-gateway/provider-vault.server";
+import { FallbackPolicySchema } from "@/modules/model-gateway/types";
 import { continueAutonomousExecution } from "@/modules/orchestrator/engine.server";
 import {
   appendExecutionEvent,
@@ -9,9 +11,20 @@ import {
   updateRunState,
   updateTaskState,
 } from "@/modules/orchestrator/runs.server";
-import { ProjectForbiddenError, ProjectNotFoundError } from "@/modules/projects/projects.server";
+import {
+  ProjectForbiddenError,
+  ProjectNotFoundError,
+  getProjectForUser,
+} from "@/modules/projects/projects.server";
+import {
+  decideApprovalRequest,
+  listApprovalRequests,
+} from "@/modules/security/approvals.server";
 import { requireApiUser } from "@/modules/security/auth-session.server";
+import { resolveSafeWorkspacePath } from "@/modules/security/path-guard";
 import { redactSecrets } from "@/modules/security/redact";
+import { getUserSettings } from "@/modules/settings/user-settings.server";
+import { resolveActiveWorkspaceRoot } from "@/modules/workspace/workspace-root.server";
 
 function errReply(err: unknown) {
   if (err instanceof UnauthorizedError) {
@@ -33,8 +46,12 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
       GET: async ({ request, params }) => {
         try {
           const user = await requireApiUser(request);
-          const snapshot = await getRunSnapshotForUser(user.id, params.id);
-          return Response.json({ ok: true, snapshot });
+          const sql = await getSql();
+          const snapshot = await getRunSnapshotForUser(user.id, params.id, sql);
+          const approvals = await listApprovalRequests(user.id, { runId: params.id }, sql).catch(
+            () => [],
+          );
+          return Response.json({ ok: true, snapshot, approvals });
         } catch (err) {
           return errReply(err);
         }
@@ -49,9 +66,13 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
         }
 
         const body = (await request.json().catch(() => null)) as {
-          action?: "execute" | "approve_task" | "reject_task" | "cancel";
+          action?: "execute" | "approve_task" | "reject_task" | "cancel" | "set_task_model";
           taskId?: string;
+          modelId?: string | null;
+          taskModels?: Record<string, string>;
+          approvalId?: string;
           preferredModelId?: string;
+          fallbackPolicy?: string;
         } | null;
 
         if (!body?.action) {
@@ -59,23 +80,56 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
         }
 
         try {
-          const current = await getRunSnapshotForUser(user.id, params.id);
-          const keys = {
-            openrouterKey: extractOpenRouterByokKey(request) ?? env("OPENROUTER_API_KEY"),
-            groqKey: env("GROQ_API_KEY"),
-            geminiKey: env("GEMINI_API_KEY"),
-          };
+          const sql = await getSql();
+          const current = await getRunSnapshotForUser(user.id, params.id, sql);
+          const userSettings = await getUserSettings(user, sql).catch(() => null);
+          const roleModels = userSettings?.preferences?.roleModels;
+          const keys = await loadMergedGatewayKeys(sql, user.id, request, userSettings);
+          const parsedFallback = body.fallbackPolicy
+            ? FallbackPolicySchema.safeParse(body.fallbackPolicy)
+            : null;
+          const fallbackPolicy = parsedFallback?.success ? parsedFallback.data : undefined;
+
+          const baseRoot = resolveActiveWorkspaceRoot();
+          let projectWorkspaceRoot = baseRoot;
+          const project = await getProjectForUser(user.id, current.run.projectId, sql).catch(() => null);
+          if (project?.workspacePath && project.workspacePath !== ".") {
+            try {
+              const safe = resolveSafeWorkspacePath(baseRoot, project.workspacePath);
+              mkdirSync(safe.absolutePath, { recursive: true });
+              projectWorkspaceRoot = safe.absolutePath;
+            } catch {
+              projectWorkspaceRoot = baseRoot;
+            }
+          }
+
+          if (body.action === "set_task_model") {
+            const target = current.tasks.find((t) => t.id === body.taskId);
+            if (!target) {
+              return Response.json({ ok: false, error: "Task not found in run." }, { status: 404 });
+            }
+            await updateTaskState(
+              target.id,
+              { modelId: body.modelId ? body.modelId.trim() : null },
+              sql,
+            );
+            const snapshot = await getRunSnapshotForUser(user.id, current.run.id, sql);
+            return Response.json({ ok: true, snapshot });
+          }
 
           if (body.action === "cancel") {
-            await updateRunState(current.run.id, { status: "cancelled", completed: true });
-            await appendExecutionEvent({
-              runId: current.run.id,
-              projectId: current.run.projectId,
-              agentId: "supervisor",
-              eventType: "run.cancelled",
-              summary: "Run cancelled by user.",
-            });
-            const snapshot = await getRunSnapshotForUser(user.id, current.run.id);
+            await updateRunState(current.run.id, { status: "cancelled", completed: true }, sql);
+            await appendExecutionEvent(
+              {
+                runId: current.run.id,
+                projectId: current.run.projectId,
+                agentId: "supervisor",
+                eventType: "run.cancelled",
+                summary: "Run cancelled by user.",
+              },
+              sql,
+            );
+            const snapshot = await getRunSnapshotForUser(user.id, current.run.id, sql);
             return Response.json({ ok: true, snapshot });
           }
 
@@ -84,22 +138,38 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
             if (!target) {
               return Response.json({ ok: false, error: "Task not found in run." }, { status: 404 });
             }
-            await updateTaskState(target.id, {
-              status: "cancelled",
-              verificationStage: "blocked",
-              error: "Approval rejected by user.",
-            });
-            await appendExecutionEvent({
-              runId: current.run.id,
-              taskId: target.id,
-              projectId: current.run.projectId,
-              agentId: target.assignedAgent,
-              eventType: "task.rejected",
-              summary: `Human rejected approval for ${target.title}`,
-            });
-            await updateRunState(current.run.id, { status: "paused" });
-            const snapshot = await getRunSnapshotForUser(user.id, current.run.id);
-            return Response.json({ ok: true, snapshot });
+            if (body.approvalId) {
+              await decideApprovalRequest(
+                { id: body.approvalId, userId: user.id, decision: "denied" },
+                sql,
+              ).catch(() => null);
+            }
+            await updateTaskState(
+              target.id,
+              {
+                status: "cancelled",
+                verificationStage: "blocked",
+                error: "Approval rejected by user.",
+              },
+              sql,
+            );
+            await appendExecutionEvent(
+              {
+                runId: current.run.id,
+                taskId: target.id,
+                projectId: current.run.projectId,
+                agentId: target.assignedAgent,
+                eventType: "task.rejected",
+                summary: `Human rejected approval for ${target.title}`,
+              },
+              sql,
+            );
+            await updateRunState(current.run.id, { status: "paused" }, sql);
+            const snapshot = await getRunSnapshotForUser(user.id, current.run.id, sql);
+            const approvals = await listApprovalRequests(user.id, { runId: current.run.id }, sql).catch(
+              () => [],
+            );
+            return Response.json({ ok: true, snapshot, approvals });
           }
 
           if (body.action === "approve_task") {
@@ -107,23 +177,41 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
             if (!target) {
               return Response.json({ ok: false, error: "Task not found in run." }, { status: 404 });
             }
-            await updateTaskState(target.id, { status: "ready" });
-            await appendExecutionEvent({
-              runId: current.run.id,
-              taskId: target.id,
-              projectId: current.run.projectId,
-              agentId: target.assignedAgent,
-              eventType: "task.approved",
-              summary: `Human approved gated execution for ${target.title}`,
-            });
+            if (body.approvalId) {
+              await decideApprovalRequest(
+                { id: body.approvalId, userId: user.id, decision: "approved" },
+                sql,
+              ).catch(() => null);
+            }
+            await updateTaskState(target.id, { status: "ready" }, sql);
+            await appendExecutionEvent(
+              {
+                runId: current.run.id,
+                taskId: target.id,
+                projectId: current.run.projectId,
+                agentId: target.assignedAgent,
+                eventType: "task.approved",
+                summary: `Human approved gated execution for ${target.title}`,
+              },
+              sql,
+            );
             const snapshot = await continueAutonomousExecution({
               runId: current.run.id,
               userId: user.id,
               keys,
               preferredModelId: body.preferredModelId,
+              fallbackPolicy,
+              userSettings,
+              roleModels,
+              taskModels: body.taskModels,
+              workspaceRoot: projectWorkspaceRoot,
+              sqlOverride: sql,
               approvedTaskIds: new Set([target.id]),
             });
-            return Response.json({ ok: true, snapshot });
+            const approvals = await listApprovalRequests(user.id, { runId: current.run.id }, sql).catch(
+              () => [],
+            );
+            return Response.json({ ok: true, snapshot, approvals });
           }
 
           if (body.action === "execute") {
@@ -132,8 +220,17 @@ export const Route = createFileRoute("/api/orchestrator/runs/$id")({
               userId: user.id,
               keys,
               preferredModelId: body.preferredModelId,
+              fallbackPolicy,
+              userSettings,
+              roleModels,
+              taskModels: body.taskModels,
+              workspaceRoot: projectWorkspaceRoot,
+              sqlOverride: sql,
             });
-            return Response.json({ ok: true, snapshot });
+            const approvals = await listApprovalRequests(user.id, { runId: current.run.id }, sql).catch(
+              () => [],
+            );
+            return Response.json({ ok: true, snapshot, approvals });
           }
 
           return Response.json({ ok: false, error: "Unsupported action." }, { status: 400 });

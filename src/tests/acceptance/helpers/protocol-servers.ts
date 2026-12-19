@@ -970,3 +970,130 @@ export async function startWebhookMockServer(): Promise<HttpTestServer> {
   const { url, port } = await listenHttp(server);
   return { url, port, requests, close: () => closeHttp(server) };
 }
+
+// ── 7. Programmable LLM Sequence Server (for M5 Planner Repair Tests) ─────────
+
+export async function startProgrammableOpenAIServer(
+  responses: Array<{ content: string; status?: number }>,
+): Promise<HttpTestServer> {
+  const requests: RecordedHttpRequest[] = [];
+  let idx = 0;
+
+  const server = http.createServer(async (req, res) => {
+    const body = await readBody(req);
+    requests.push({ method: req.method ?? "POST", url: req.url ?? "/", headers: req.headers, body });
+
+    const entry = responses[Math.min(idx, Math.max(0, responses.length - 1))] ?? {
+      content: "invalid",
+      status: 200,
+    };
+    idx += 1;
+
+    if (entry.status && entry.status >= 400) {
+      res.writeHead(entry.status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: { message: entry.content } }));
+      return;
+    }
+
+    let parsed: { stream?: boolean; model?: string } = {};
+    try {
+      parsed = JSON.parse(body || "{}");
+    } catch {
+      /* ignore */
+    }
+
+    if (parsed.stream) {
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+      res.write(
+        `data: ${JSON.stringify({
+          id: `chatcmpl_${idx}`,
+          model: parsed.model ?? "gpt-4.1",
+          choices: [{ index: 0, delta: { content: entry.content }, finish_reason: null }],
+        })}\n\n`,
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          id: `chatcmpl_${idx}`,
+          model: parsed.model ?? "gpt-4.1",
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
+        })}\n\n`,
+      );
+      res.write("data: [DONE]\n\n");
+      res.end();
+      return;
+    }
+
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        id: `chatcmpl_${idx}`,
+        model: parsed.model ?? "gpt-4.1",
+        choices: [{ index: 0, message: { role: "assistant", content: entry.content }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 20, completion_tokens: 15, total_tokens: 35 },
+      }),
+    );
+  });
+
+  const { url, port } = await listenHttp(server);
+  return { url, port, requests, close: () => closeHttp(server) };
+}
+
+// ── 8. Deployment Provider Mock HTTP Server (Vercel/Netlify/Cloudflare/GitHub) ──
+
+export async function startDeployMockServer(): Promise<HttpTestServer> {
+  const requests: RecordedHttpRequest[] = [];
+  let seq = 0;
+
+  const server = http.createServer(async (req, res) => {
+    const body = await readBody(req);
+    const reqUrl = (req.url ?? "/").replace(/\/+/g, "/");
+    const method = req.method ?? "POST";
+    requests.push({ method, url: reqUrl, headers: req.headers, body });
+    seq += 1;
+
+    if (method === "GET" && reqUrl.includes("/deployments/")) {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(
+        JSON.stringify({
+          id: `dpl_mock_${seq}`,
+          readyState: "READY",
+          state: "ready",
+          url: `preview-${seq}.thryvexa.test`,
+          ssl_url: `https://preview-${seq}.thryvexa.test`,
+          success: true,
+        }),
+      );
+      return;
+    }
+
+    if (reqUrl.includes("/dispatches")) {
+      res.writeHead(204).end();
+      return;
+    }
+
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(
+      JSON.stringify({
+        id: `dpl_mock_${seq}`,
+        uid: `dpl_mock_${seq}`,
+        readyState: "READY",
+        state: "ready",
+        url: `https://deploy-${seq}.thryvexa.test`,
+        deploy_url: `https://deploy-${seq}.thryvexa.test`,
+        ssl_url: `https://deploy-${seq}.thryvexa.test`,
+        html_url: `https://github.com/acme/app/deployments/${seq}`,
+        success: true,
+        result: {
+          id: `cf_dpl_${seq}`,
+          url: `https://deploy-${seq}.pages.dev`,
+          latest_deployment: { url: `https://deploy-${seq}.pages.dev` },
+        },
+      }),
+    );
+  });
+
+  const { url, port } = await listenHttp(server);
+  return { url, port, requests, close: () => closeHttp(server) };
+}
+

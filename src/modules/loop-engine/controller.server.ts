@@ -1,9 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
 import { findSpecializedAgent, SPECIALIZED_AGENTS } from "../agents/catalog.ts";
 import { AgentIdSchema, type SpecializedAgentId } from "../agents/types.ts";
-import { executeGatewayCompletion, type GatewayKeys } from "../model-gateway/executor.server.ts";
-import type { RoutingMode } from "../model-gateway/types.ts";
+import {
+  executeGatewayCompletion,
+  type GatewayKeys,
+  type GatewayUserSettingsLike,
+} from "../model-gateway/executor.server.ts";
+import type { FallbackPolicy, RoutingMode } from "../model-gateway/types.ts";
 import { scheduleReadyTasks, validateTaskGraph } from "../orchestrator/dag.ts";
 import {
   appendExecutionEvent,
@@ -20,8 +25,13 @@ import {
 } from "../orchestrator/runs.server.ts";
 import type { TaskNode, VerificationBreakdown } from "../orchestrator/types.ts";
 import { ProjectNotFoundError, type SqlClient } from "../projects/projects.server.ts";
+import {
+  createApprovalRequest,
+  listApprovalRequests,
+} from "../security/approvals.server.ts";
 import { resolveSafeWorkspacePath } from "../security/path-guard.ts";
 import { redactSecrets } from "../security/redact.ts";
+import type { ApprovalRecord } from "../shared/contracts.ts";
 import { buildAndPersistLoopContext } from "./context-engine.server.ts";
 import { classifyLoopType, DEFAULT_CONSERVATIVE_BUDGETS, getLoopContract } from "./contracts.ts";
 import { runTargetedLoopRepair } from "./repair-controller.server.ts";
@@ -36,7 +46,7 @@ import {
   AciApprovalRequiredError,
   AciToolNameSchema,
   executeAciTool,
-  type AciToolName,
+  listAvailableLoopTools,
 } from "./tool-gateway.server.ts";
 import type {
   AuthorityLevel,
@@ -98,6 +108,7 @@ export interface LoopRunDetail {
   observations: LoopObservationRecord[];
   verifications: LoopVerificationRecord[];
   approvals: LoopApprovalRecord[];
+  unifiedApprovals?: ApprovalRecord[];
   review: LoopReviewRecord | null;
   delivery: LoopDeliveryRecord | null;
   verification: VerificationBreakdown;
@@ -111,6 +122,10 @@ export interface StartLoopRunOptions {
   triggerSource?: TriggerSource;
   routingMode?: RoutingMode;
   preferredModelId?: string;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
+  taskModels?: Partial<Record<string, string>>;
+  mcpServerIds?: string[];
   activeFilePath?: string;
   maxAuthorityLevel?: AuthorityLevel;
   budgetOverrides?: Partial<LoopBudgetConfig>;
@@ -126,7 +141,7 @@ export interface StartLoopRunOptions {
 
 async function resolveSql(sqlOverride?: SqlClient): Promise<SqlClient> {
   if (sqlOverride) return sqlOverride;
-  const { getSql } = await import("@/lib/db");
+  const { getSql } = await import("../../lib/db.ts");
   return getSql();
 }
 
@@ -305,17 +320,56 @@ function parsePlanJson(raw: string): Record<string, unknown> | null {
   }
 }
 
-function extractTaskToolCalls(raw: string): Array<{ name: AciToolName; args: Record<string, unknown> }> {
-  const calls: Array<{ name: AciToolName; args: Record<string, unknown> }> = [];
+const LoopPlannerTaskSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(4000).optional(),
+  assignedAgent: AgentIdSchema,
+  modelId: z.string().trim().max(140).nullable().optional(),
+  dependsOn: z.array(z.string().trim().min(1)).max(10).optional().default([]),
+  writePaths: z.array(z.string().trim().min(1)).max(12).optional().default([]),
+});
+
+const LoopPlannerOutputSchema = z.object({
+  planSummary: z.string().trim().min(1).max(1000).optional(),
+  acceptanceCriteria: z.array(z.string()).max(20).optional().default([]),
+  tasks: z.array(LoopPlannerTaskSchema).min(1, "Planner must emit at least one task.").max(12),
+});
+
+function extractTaskToolCalls(raw: string): Array<{ name: string; args: Record<string, unknown> }> {
+  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
+  const namedRegex = /<tool_call\s+name=["']?([a-zA-Z0-9_.-]+)["']?\s*>([\s\S]*?)<\/tool_call>/gi;
+  let nm: RegExpExecArray | null;
+  while ((nm = namedRegex.exec(raw)) !== null) {
+    const toolName = nm[1]?.trim() ?? "";
+    const isDynamic = toolName.startsWith("mcp__") || toolName.startsWith("plugin__");
+    if (!isDynamic && !AciToolNameSchema.safeParse(toolName).success) continue;
+    let parsedArgs: Record<string, unknown> = {};
+    const body = (nm[2] ?? "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    if (body) {
+      try {
+        const obj = JSON.parse(body) as unknown;
+        if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+          parsedArgs = obj as Record<string, unknown>;
+        }
+      } catch {
+        continue;
+      }
+    }
+    calls.push({ name: toolName, args: parsedArgs });
+  }
+  if (calls.length > 0) return calls;
+
   const regex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/gi;
   let m: RegExpExecArray | null;
   while ((m = regex.exec(raw)) !== null) {
     try {
       const parsed = JSON.parse(m[1]) as { name?: unknown; args?: unknown };
-      const toolCheck = AciToolNameSchema.safeParse(parsed.name);
-      if (toolCheck.success) {
+      const toolName = typeof parsed.name === "string" ? parsed.name.trim() : "";
+      const isDynamic = toolName.startsWith("mcp__") || toolName.startsWith("plugin__");
+      if (isDynamic || AciToolNameSchema.safeParse(toolName).success) {
         calls.push({
-          name: toolCheck.data,
+          name: toolName,
           args:
             parsed.args && typeof parsed.args === "object" && !Array.isArray(parsed.args)
               ? (parsed.args as Record<string, unknown>)
@@ -329,134 +383,87 @@ function extractTaskToolCalls(raw: string): Array<{ name: AciToolName; args: Rec
   return calls;
 }
 
-function normalizeLoopTasks(
+function validateAndNormalizeLoopTasks(
   runId: string,
   parsed: Record<string, unknown> | null,
   objective: string,
   maxTaskCount: number,
-  loopType: LoopType,
-): (TaskNode & { requiresApproval: boolean })[] {
-  const rawTasks = Array.isArray(parsed?.tasks) ? parsed.tasks.slice(0, maxTaskCount) : [];
-  const idMap = new Map<string, string>();
-  const draft: Array<{
-    rawId: string;
-    id: string;
-    title: string;
-    description: string;
-    assignedAgent: SpecializedAgentId;
-    rawDeps: string[];
-    writePaths: string[];
-  }> = [];
+  taskModels?: Partial<Record<string, string>>,
+):
+  | { ok: true; planSummary: string; tasks: (TaskNode & { requiresApproval: boolean })[] }
+  | { ok: false; error: string } {
+  if (!parsed) {
+    return { ok: false, error: "Planner output did not contain a valid JSON object." };
+  }
+  const validated = LoopPlannerOutputSchema.safeParse(parsed);
+  if (!validated.success) {
+    const issueMsg = validated.error.issues
+      .slice(0, 4)
+      .map((iss) => `${iss.path.join(".") || "root"}: ${iss.message}`)
+      .join("; ");
+    return { ok: false, error: `Loop planner JSON failed schema validation: ${issueMsg}` };
+  }
 
+  const rawTasks = validated.data.tasks.slice(0, maxTaskCount);
+  const idMap = new Map<string, string>();
+  const seenIds = new Set<string>();
+  for (let i = 0; i < rawTasks.length; i += 1) {
+    const rawId = rawTasks[i].id;
+    if (seenIds.has(rawId)) {
+      return { ok: false, error: `Duplicate task id "${rawId}" in loop plan.` };
+    }
+    seenIds.add(rawId);
+    idMap.set(rawId, `${runId}_task_${i + 1}`);
+  }
+
+  const mapped: (TaskNode & { requiresApproval: boolean })[] = [];
   for (let i = 0; i < rawTasks.length; i += 1) {
     const item = rawTasks[i];
-    if (!item || typeof item !== "object") continue;
-    const obj = item as Record<string, unknown>;
-    const rawId = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `t${i + 1}`;
-    const realId = `${runId}_task_${i + 1}`;
-    idMap.set(rawId, realId);
-    const parsedAgent = AgentIdSchema.safeParse(typeof obj.assignedAgent === "string" ? obj.assignedAgent.trim() : "");
-    const assignedAgent: SpecializedAgentId = parsedAgent.success
-      ? parsedAgent.data
-      : loopType === "ui_engineering"
-        ? "frontend"
-        : "backend";
-    draft.push({
-      rawId,
-      id: realId,
-      title: typeof obj.title === "string" && obj.title.trim() ? obj.title.trim().slice(0, 180) : `Step ${i + 1}`,
-      description:
-        typeof obj.description === "string" && obj.description.trim()
-          ? obj.description.trim().slice(0, 2000)
-          : objective.slice(0, 600),
-      assignedAgent,
-      rawDeps: Array.isArray(obj.dependsOn) ? obj.dependsOn.filter((d): d is string => typeof d === "string") : [],
-      writePaths: Array.isArray(obj.writePaths)
-        ? obj.writePaths.filter((p): p is string => typeof p === "string").slice(0, 10)
-        : [],
+    const mappedId = idMap.get(item.id)!;
+    const deps: string[] = [];
+    for (const depRaw of item.dependsOn) {
+      const target = idMap.get(depRaw);
+      if (!target) {
+        return { ok: false, error: `Task "${item.id}" depends on unknown task "${depRaw}".` };
+      }
+      if (target === mappedId) {
+        return { ok: false, error: `Task "${item.id}" cannot depend on itself.` };
+      }
+      deps.push(target);
+    }
+    const modelId =
+      taskModels?.[item.id]?.trim() ||
+      taskModels?.[mappedId]?.trim() ||
+      item.modelId?.trim() ||
+      null;
+    mapped.push({
+      id: mappedId,
+      title: item.title.slice(0, 180),
+      description: item.description?.trim().slice(0, 2000) || objective.slice(0, 600),
+      assignedAgent: item.assignedAgent,
+      modelId,
+      dependsOn: deps,
+      writePaths: item.writePaths.slice(0, 10),
+      verificationStage: "planned",
+      status: "pending",
+      iterationCount: 0,
+      maxIterations: 4,
+      worktreeBranch: null,
+      error: null,
+      requiresApproval: item.assignedAgent === "devops",
     });
   }
 
-  if (draft.length === 0) {
-    const t1 = `${runId}_task_1`;
-    if (loopType === "project_understanding" || loopType === "code_review") {
-      return [
-        {
-          id: t1,
-          title: "Analyze repository architecture & findings",
-          description: objective,
-          assignedAgent: loopType === "code_review" ? "code-review" : "architect",
-          dependsOn: [],
-          writePaths: [],
-          verificationStage: "planned",
-          status: "pending",
-          iterationCount: 0,
-          maxIterations: 4,
-          worktreeBranch: null,
-          error: null,
-          requiresApproval: false,
-        },
-      ];
-    }
-    const t2 = `${runId}_task_2`;
-    return [
-      {
-        id: t1,
-        title: "Inspect architecture & design modules",
-        description: `Review repository context and prepare technical design for: ${objective}`,
-        assignedAgent: "architect",
-        dependsOn: [],
-        writePaths: [],
-        verificationStage: "planned",
-        status: "pending",
-        iterationCount: 0,
-        maxIterations: 3,
-        worktreeBranch: null,
-        error: null,
-        requiresApproval: false,
-      },
-      {
-        id: t2,
-        title: "Implement files on disk",
-        description: objective,
-        assignedAgent: loopType === "ui_engineering" ? "frontend" : "backend",
-        dependsOn: [t1],
-        writePaths: loopType === "ui_engineering" ? ["index.html", "src/"] : ["src/"],
-        verificationStage: "planned",
-        status: "pending",
-        iterationCount: 0,
-        maxIterations: 4,
-        worktreeBranch: null,
-        error: null,
-        requiresApproval: false,
-      },
-    ];
-  }
-
-  const mapped: (TaskNode & { requiresApproval: boolean })[] = draft.map((d) => ({
-    id: d.id,
-    title: d.title,
-    description: d.description,
-    assignedAgent: d.assignedAgent,
-    dependsOn: d.rawDeps.map((dep) => idMap.get(dep)).filter((x): x is string => Boolean(x) && x !== d.id),
-    writePaths: d.writePaths,
-    verificationStage: "planned",
-    status: "pending",
-    iterationCount: 0,
-    maxIterations: 4,
-    worktreeBranch: null,
-    error: null,
-    requiresApproval: d.assignedAgent === "devops",
-  }));
-
   const graphCheck = validateTaskGraph(mapped);
   if (!graphCheck.valid) {
-    return mapped.map((t, i) => ({
-      ...t,
-      dependsOn: i === 0 ? [] : [mapped[i - 1].id],
-    }));
+    return { ok: false, error: `Loop task graph invalid: ${graphCheck.errors.join("; ")}` };
   }
-  return mapped;
+
+  return {
+    ok: true,
+    planSummary: validated.data.planSummary?.trim() || `Generated ${mapped.length}-task execution DAG.`,
+    tasks: mapped,
+  };
 }
 
 export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDetail> {
@@ -597,7 +604,11 @@ export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDe
       },
     ],
     mode: routingMode,
+    roleId: "supervisor",
     preferredModelId: opts.preferredModelId,
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings,
+    userId: opts.user.id,
     taskComplexity: "medium",
     keys: opts.keys,
     maxTokens: 2800,
@@ -605,7 +616,8 @@ export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDe
     fetchImpl: opts.fetchImpl,
   });
 
-  const planTokens = planReply.promptTokens + planReply.completionTokens;
+  let planTokens = planReply.promptTokens + planReply.completionTokens;
+  let planIterations = 1;
   if (planReply.ok) {
     await recordAgentModelUsage(
       {
@@ -621,7 +633,7 @@ export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDe
       },
       sql,
     );
-    await updateRunState(run.id, { usedIterations: 1, usedTokens: planTokens, estimatedCostUsd: planReply.estimatedCostUsd }, sql);
+    await updateRunState(run.id, { usedIterations: planIterations, usedTokens: planTokens, estimatedCostUsd: planReply.estimatedCostUsd }, sql);
   } else {
     const reason = redactSecrets(planReply.error || "Planner failed to communicate with configured AI provider.");
     await setLoopPhase({
@@ -649,14 +661,110 @@ export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDe
     return getLoopRunDetail(opts.user.id, run.id, sql);
   }
 
-  const parsedPlan = parsePlanJson(planReply.text);
-  const plannedTasks = normalizeLoopTasks(run.id, parsedPlan, objective, budget.maxTaskCount, loopType);
+  let parsedPlan = parsePlanJson(planReply.text);
+  let planValidation = validateAndNormalizeLoopTasks(
+    run.id,
+    parsedPlan,
+    objective,
+    budget.maxTaskCount,
+    opts.taskModels,
+  );
+
+  // Single structured JSON repair prompt if planner output fails schema/DAG validation
+  if (!planValidation.ok) {
+    const repairStartedAt = Date.now();
+    planIterations += 1;
+    const repairReply = await executeGatewayCompletion({
+      messages: [
+        {
+          role: "system",
+          content: [
+            "You repair malformed planner JSON into a valid acyclic task DAG.",
+            `Allowed assignedAgent values: ${SPECIALIZED_AGENTS.map((a) => a.id).join(", ")}.`,
+            'Return ONLY valid JSON: {"planSummary":"concise engineering plan","acceptanceCriteria":["criterion"],"tasks":[{"id":"t1","title":"task title","description":"exact actions","assignedAgent":"agent-id","dependsOn":[],"writePaths":["path/file.ts"]}]}',
+          ].join("\n\n"),
+        },
+        {
+          role: "user",
+          content: [
+            `Objective: ${objective}`,
+            `Validation error: ${planValidation.error}`,
+            `Malformed output:\n${redactSecrets(planReply.text).slice(0, 3000)}`,
+          ].join("\n\n"),
+        },
+      ],
+      mode: routingMode,
+      roleId: "supervisor",
+      preferredModelId: opts.preferredModelId,
+      fallbackPolicy: opts.fallbackPolicy,
+      userSettings: opts.userSettings,
+      userId: opts.user.id,
+      taskComplexity: "medium",
+      keys: opts.keys,
+      maxTokens: 2600,
+      temperature: 0.1,
+      fetchImpl: opts.fetchImpl,
+    });
+
+    planTokens += repairReply.promptTokens + repairReply.completionTokens;
+    if (repairReply.ok) {
+      await recordAgentModelUsage(
+        {
+          userId: opts.user.id,
+          projectId: project.id,
+          runId: run.id,
+          provider: repairReply.provider,
+          modelId: repairReply.model,
+          promptTokens: repairReply.promptTokens,
+          completionTokens: repairReply.completionTokens,
+          estimatedCostUsd: repairReply.estimatedCostUsd,
+          latencyMs: Date.now() - repairStartedAt,
+        },
+        sql,
+      );
+      parsedPlan = parsePlanJson(repairReply.text);
+      planValidation = validateAndNormalizeLoopTasks(
+        run.id,
+        parsedPlan,
+        objective,
+        budget.maxTaskCount,
+        opts.taskModels,
+      );
+    }
+    await updateRunState(run.id, { usedIterations: planIterations, usedTokens: planTokens }, sql);
+  }
+
+  if (!planValidation.ok) {
+    const failReason = `Loop planner failed schema validation after repair retry: ${planValidation.error}`;
+    await setLoopPhase({
+      runId: run.id,
+      projectId: project.id,
+      from: phase,
+      to: "FAILED",
+      summary: failReason,
+      stopReason: "PLANNER_SCHEMA_INVALID",
+      deliveryStatus: "failed",
+      sqlOverride: sql,
+      onEvent: opts.onEvent,
+    });
+    await persistDeliveryReport({
+      runId: run.id,
+      projectId: project.id,
+      deliveryState: "failed",
+      summary: failReason,
+      changedFiles: [],
+      verifications: [],
+      review: null,
+      unresolvedRisks: [failReason],
+      sqlOverride: sql,
+    });
+    return getLoopRunDetail(opts.user.id, run.id, sql);
+  }
+
+  const plannedTasks = planValidation.tasks;
   await savePlannedTasks(run.id, project.id, plannedTasks, sql);
 
-  const planSummary =
-    typeof parsedPlan?.planSummary === "string" && parsedPlan.planSummary.trim()
-      ? redactSecrets(parsedPlan.planSummary.trim())
-      : `Generated ${plannedTasks.length}-task execution DAG.`;
+  const planSummary = redactSecrets(planValidation.planSummary);
 
   phase = await setLoopPhase({
     runId: run.id,
@@ -690,6 +798,10 @@ export async function startLoopRun(opts: StartLoopRunOptions): Promise<LoopRunDe
     keys: opts.keys,
     routingMode,
     preferredModelId: opts.preferredModelId,
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings,
+    taskModels: opts.taskModels,
+    mcpServerIds: opts.mcpServerIds,
     explicitTestCommand: opts.explicitTestCommand,
     signal: opts.signal,
     sqlOverride: sql,
@@ -705,6 +817,10 @@ export async function executeLoopRunLifecycle(opts: {
   keys: GatewayKeys;
   routingMode?: RoutingMode;
   preferredModelId?: string;
+  fallbackPolicy?: FallbackPolicy;
+  userSettings?: GatewayUserSettingsLike | null;
+  taskModels?: Partial<Record<string, string>>;
+  mcpServerIds?: string[];
   explicitTestCommand?: string;
   signal?: AbortSignal;
   sqlOverride?: SqlClient;
@@ -729,7 +845,7 @@ export async function executeLoopRunLifecycle(opts: {
     startedAtMs: new Date(detail.run.startedAt).getTime(),
   };
 
-  // Load approved hash-bound approvals from DB
+  // Load approved hash-bound approvals from both ide_loop_approvals and unified ide_approval_requests
   const approvedMap = new Map<string, string>();
   for (const app of detail.approvals) {
     if (app.status === "approved") {
@@ -737,9 +853,30 @@ export async function executeLoopRunLifecycle(opts: {
       approvedMap.set(app.actionType, app.artifactHash);
     }
   }
+  for (const uapp of detail.unifiedApprovals ?? []) {
+    if (uapp.status === "approved") {
+      approvedMap.set(`${uapp.actionType}:${uapp.target}`, uapp.artifactHash);
+      approvedMap.set(uapp.actionType, uapp.artifactHash);
+    }
+  }
+
+  const availableTools = await listAvailableLoopTools({
+    userId: opts.userId,
+    mcpServerIds: opts.mcpServerIds,
+    maxAuthorityLevel: detail.run.authorityLevel,
+    sqlOverride: sql,
+    fetchImpl: opts.fetchImpl,
+  }).catch(() => []);
+  const externalToolLines = availableTools
+    .filter((t) => t.kind !== "aci")
+    .slice(0, 20)
+    .map((t) => `- ${t.name}: ${t.description}`);
 
   const changedFilesMap = new Map<string, { path: string; op: string }>();
-  const tasks = [...detail.tasks];
+  const tasks = detail.tasks.map((t) => ({
+    ...t,
+    modelId: opts.taskModels?.[t.id]?.trim() || t.modelId || null,
+  }));
 
   // Stage 4-6: SCHEDULE -> EXECUTE -> OBSERVE
   while (true) {
@@ -872,10 +1009,15 @@ export async function executeLoopRunLifecycle(opts: {
         const sysPrompt = [
           agent.systemPrompt,
           "Use <tool_call>{\"name\":\"...\",\"args\":{...}}</tool_call> for repository ACI tools (`list_directory`, `search_text`, `inspect_file`, `create_file`, `apply_patch`, `replace_range`, `delete_file`, `run_typecheck`, `run_tests`, `verify_file_exists`).",
+          externalToolLines.length > 0
+            ? `Available bound MCP & Plugin SDK tools:\n${externalToolLines.join("\n")}`
+            : "",
           isCodingTask && detail.run.authorityLevel >= 2
             ? 'Alternatively return JSON {"summary":"...","files":[{"path":"relative/file.ext","content":"full file content"}]} to write files to disk.'
             : "Inspect the repository and provide concrete, verified technical output.",
-        ].join("\n\n");
+        ]
+          .filter(Boolean)
+          .join("\n\n");
 
         const startedAt = Date.now();
         const completion = await executeGatewayCompletion({
@@ -896,7 +1038,12 @@ export async function executeLoopRunLifecycle(opts: {
             },
           ],
           mode: routingMode,
+          taskModelId: task.modelId,
+          roleId: task.assignedAgent,
           preferredModelId: opts.preferredModelId || agent.preferredModelId,
+          fallbackPolicy: opts.fallbackPolicy,
+          userSettings: opts.userSettings,
+          userId: opts.userId,
           taskComplexity: task.assignedAgent === "architect" || task.assignedAgent === "security" ? "high" : "medium",
           keys: opts.keys,
           maxTokens: isCodingTask ? 4800 : 2400,
@@ -948,7 +1095,9 @@ export async function executeLoopRunLifecycle(opts: {
               args: tc.args,
               maxAuthorityLevel: detail.run.authorityLevel,
               approvedActions: approvedMap,
+              mcpServerIds: opts.mcpServerIds,
               sqlOverride: sql,
+              fetchImpl: opts.fetchImpl,
             });
             opts.onEvent?.({ type: "loop.observation", runId: detail.run.id, phase, detail: res.summary });
             if (res.changedPath) {
@@ -990,7 +1139,7 @@ export async function executeLoopRunLifecycle(opts: {
         } catch (err) {
           if (err instanceof AciApprovalRequiredError) {
             approvalTriggered = true;
-            const appId = `apr_${randomUUID()}`;
+            const appId = err.approvalId || `apr_${randomUUID()}`;
             await sql.query(
               `insert into ide_loop_approvals
                  (id, run_id, task_id, project_id, owner_id, authority_level, action_type, target, artifact_hash, reason, status)
@@ -1008,6 +1157,22 @@ export async function executeLoopRunLifecycle(opts: {
                 err.message,
               ],
             );
+            if (!err.approvalId) {
+              await createApprovalRequest(
+                {
+                  userId: opts.userId,
+                  projectId: detail.run.projectId,
+                  source: "loop_engine",
+                  runId: detail.run.id,
+                  actionType: err.actionType,
+                  authorityLevel: err.authorityLevel,
+                  target: err.target,
+                  payloadPreview: err.message,
+                  artifactHash: err.artifactHash,
+                },
+                sql,
+              ).catch(() => null);
+            }
             task.status = "awaiting_approval";
             task.verificationStage = "blocked";
             task.error = err.message;
@@ -1164,9 +1329,12 @@ export async function executeLoopRunLifecycle(opts: {
       workspaceRoot: opts.workspaceRoot,
       failedChecks: verifyOutcome.failedChecks,
       candidatePaths: changedFiles.map((c) => c.path),
+      diagnostics: verifyOutcome.projectReport?.diagnostics,
       keys: opts.keys,
       routingMode,
       preferredModelId: opts.preferredModelId,
+      fallbackPolicy: opts.fallbackPolicy,
+      userSettings: opts.userSettings,
       sqlOverride: sql,
       fetchImpl: opts.fetchImpl,
     });
@@ -1227,6 +1395,8 @@ export async function executeLoopRunLifecycle(opts: {
     keys: opts.keys,
     routingMode,
     preferredModelId: opts.preferredModelId,
+    fallbackPolicy: opts.fallbackPolicy,
+    userSettings: opts.userSettings,
     sqlOverride: sql,
     fetchImpl: opts.fetchImpl,
   });
@@ -1343,6 +1513,14 @@ export async function decideLoopApproval(opts: {
     nextAppStatus,
     approval.id,
   ]);
+  await sql
+    .query(
+      `update ide_approval_requests
+          set status = $1, decided_at = now()
+        where user_id = $2 and run_id = $3 and artifact_hash = $4 and status = 'pending'`,
+      [nextAppStatus, opts.userId, detail.run.id, approval.artifactHash],
+    )
+    .catch(() => null);
 
   if (!opts.approve) {
     if (approval.taskId) {
@@ -1723,6 +1901,7 @@ export async function getLoopRunDetail(
       decidedAt: a.decided_at ? iso(a.decided_at) : null,
       createdAt: iso(a.created_at),
     })),
+    unifiedApprovals: await listApprovalRequests(userId, { runId }, sql).catch(() => []),
     review: rev
       ? {
           id: rev.id,

@@ -1,8 +1,36 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, AlertTriangle, CheckCircle2, RefreshCw, Rocket, ShieldAlert, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Rocket,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
-import type { DeploymentReadinessReport } from "@/modules/deploy/readiness.server";
+import { ApprovalInlineBanner } from "@/components/ide/ApprovalInlineBanner";
 import { cn } from "@/lib/utils";
+import type { DeploymentReadinessReport } from "@/modules/deploy/readiness.server";
+import type {
+  ApprovalRecord,
+  DeploymentEnvironment,
+  DeploymentRecord,
+  DeploymentTarget,
+  ProjectEnvVarSummary,
+} from "@/modules/shared/contracts";
+
+const DEPLOY_TARGETS: Array<{ id: DeploymentTarget; label: string }> = [
+  { id: "vercel", label: "Vercel" },
+  { id: "netlify", label: "Netlify" },
+  { id: "cloudflare", label: "Cloudflare Pages" },
+  { id: "docker", label: "Docker" },
+  { id: "github", label: "GitHub CI" },
+];
 
 export function DeployReadinessPanel() {
   const [report, setReport] = useState<DeploymentReadinessReport | null>(null);
@@ -22,6 +50,29 @@ export function DeployReadinessPanel() {
   const [confirmPublish, setConfirmPublish] = useState(false);
   const [publishSummary, setPublishSummary] = useState<string | null>(null);
 
+  // Deployment Engine state
+  const [target, setTarget] = useState<DeploymentTarget>("vercel");
+  const [environment, setEnvironment] = useState<DeploymentEnvironment>("preview");
+  const [projectName, setProjectName] = useState("");
+  const [siteId, setSiteId] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [imageName, setImageName] = useState("");
+  const [githubOwner, setGithubOwner] = useState("");
+  const [githubRepo, setGithubRepo] = useState("");
+  const [tokenInput, setTokenInput] = useState("");
+  const [deploying, setDeploying] = useState(false);
+  const [deployments, setDeployments] = useState<DeploymentRecord[]>([]);
+  const [selectedDeployment, setSelectedDeployment] = useState<DeploymentRecord | null>(null);
+  const [pendingDeployPayloads, setPendingDeployPayloads] = useState<
+    Record<string, Record<string, unknown>>
+  >({});
+
+  // Encrypted Env Vars state
+  const [envVars, setEnvVars] = useState<ProjectEnvVarSummary[]>([]);
+  const [newEnvKey, setNewEnvKey] = useState("");
+  const [newEnvValue, setNewEnvValue] = useState("");
+  const [savingEnv, setSavingEnv] = useState(false);
+
   const loadReadiness = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -40,9 +91,159 @@ export function DeployReadinessPanel() {
     }
   }, []);
 
+  const loadDeployments = useCallback(async () => {
+    try {
+      const res = await fetch("/api/deploy/execute");
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; deployments?: DeploymentRecord[] };
+      if (data.ok && Array.isArray(data.deployments)) {
+        setDeployments(data.deployments);
+        setSelectedDeployment((prev) => {
+          if (!prev) return data.deployments?.[0] ?? null;
+          return data.deployments?.find((d) => d.id === prev.id) ?? data.deployments?.[0] ?? null;
+        });
+      }
+    } catch {
+      /* ignore unauthenticated */
+    }
+  }, []);
+
+  const loadEnvVars = useCallback(async () => {
+    try {
+      const params = new URLSearchParams({ target, environment });
+      const res = await fetch(`/api/deploy/env?${params.toString()}`);
+      if (!res.ok) return;
+      const data = (await res.json()) as { ok?: boolean; envVars?: ProjectEnvVarSummary[] };
+      if (data.ok && Array.isArray(data.envVars)) {
+        setEnvVars(data.envVars);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [target, environment]);
+
   useEffect(() => {
     void loadReadiness();
-  }, [loadReadiness]);
+    void loadDeployments();
+  }, [loadReadiness, loadDeployments]);
+
+  useEffect(() => {
+    void loadEnvVars();
+  }, [loadEnvVars]);
+
+  const buildDeployPayload = () => ({
+    target,
+    environment,
+    ...(projectName.trim() ? { projectName: projectName.trim() } : {}),
+    ...(siteId.trim() ? { siteId: siteId.trim() } : {}),
+    ...(accountId.trim() ? { accountId: accountId.trim() } : {}),
+    ...(imageName.trim() ? { imageName: imageName.trim() } : {}),
+    ...(githubOwner.trim() ? { githubOwner: githubOwner.trim() } : {}),
+    ...(githubRepo.trim() ? { githubRepo: githubRepo.trim() } : {}),
+    ...(tokenInput.trim() ? { token: tokenInput.trim() } : {}),
+  });
+
+  const executeDeployRequest = async (payload: Record<string, unknown>, approvalId?: string) => {
+    setDeploying(true);
+    setError("");
+    try {
+      const res = await fetch("/api/deploy/execute", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(approvalId ? { ...payload, approvalId } : payload),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        requiresApproval?: boolean;
+        approvalId?: string;
+        deployment?: DeploymentRecord;
+        error?: string;
+      };
+      if (res.status === 409 && data.requiresApproval && data.approvalId) {
+        setPendingDeployPayloads((prev) => ({
+          ...prev,
+          [data.approvalId!]: payload,
+        }));
+        if (data.deployment) {
+          setSelectedDeployment(data.deployment);
+        }
+        window.dispatchEvent(new CustomEvent("thryvexa:approval-required"));
+        toast.info("Production deployment paused for HITL approval.");
+        await loadDeployments();
+        return;
+      }
+      if (data.deployment) {
+        setSelectedDeployment(data.deployment);
+      }
+      await loadDeployments();
+      if (!res.ok || !data.ok) {
+        setError(data.error || data.deployment?.error || "Deployment failed.");
+        return;
+      }
+      toast.success(
+        `Deployed (${data.deployment?.target}:${data.deployment?.environment})`,
+      );
+      setTokenInput("");
+    } finally {
+      setDeploying(false);
+    }
+  };
+
+  const handleDeployApprovalDecided = async (approval: ApprovalRecord) => {
+    if (approval.status !== "approved") {
+      await loadDeployments();
+      return;
+    }
+    const savedPayload = pendingDeployPayloads[approval.id] ?? buildDeployPayload();
+    await executeDeployRequest(savedPayload, approval.id);
+    setPendingDeployPayloads((prev) => {
+      const next = { ...prev };
+      delete next[approval.id];
+      return next;
+    });
+  };
+
+  const handleSaveEnvVar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEnvKey.trim() || !newEnvValue) return;
+    setSavingEnv(true);
+    setError("");
+    try {
+      const res = await fetch("/api/deploy/env", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          target,
+          environment,
+          envKey: newEnvKey.trim(),
+          value: newEnvValue,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setError(data.error || "Failed to save encrypted environment variable.");
+        return;
+      }
+      toast.success(`Saved encrypted env var ${newEnvKey.trim()}`);
+      setNewEnvKey("");
+      setNewEnvValue("");
+      await loadEnvVars();
+    } finally {
+      setSavingEnv(false);
+    }
+  };
+
+  const handleDeleteEnvVar = async (envKey: string) => {
+    const res = await fetch("/api/deploy/env", {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ target, environment, envKey }),
+    });
+    if (res.ok) {
+      toast.success(`Removed ${envKey}`);
+      await loadEnvVars();
+    }
+  };
 
   const runHealthProbe = async () => {
     setProbing(true);
@@ -98,15 +299,15 @@ export function DeployReadinessPanel() {
 
   return (
     <div className="space-y-4">
+      {/* Header & Readiness Score */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-panel p-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-sm font-semibold text-ink">
             <Rocket className="size-4 text-accent" />
-            <span>Zero-Budget Deployment Readiness ({report ? `${report.readyScore}%` : "Checking..."})</span>
+            <span>Deployment Engine &amp; Readiness ({report ? `${report.readyScore}%` : "Checking..."})</span>
           </div>
           <p className="text-xs text-mist">
-            Validates built Nitro/static bundle, <code>wrangler.toml</code>, Supabase RLS (<code>auth.uid()</code>),{" "}
-            <code>.env.example</code>, and zero leaked secrets.
+            Execute real deployments to Vercel, Netlify, Cloudflare Pages, Docker, and GitHub CI with vault-encrypted env vars and HITL production gates.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -129,10 +330,15 @@ export function DeployReadinessPanel() {
         </div>
       </div>
 
+      <ApprovalInlineBanner
+        source="deploy"
+        onDecided={(approval) => void handleDeployApprovalDecided(approval)}
+      />
+
       {confirmPublish ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber/40 bg-amber/10 p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warn/40 bg-warn/10 p-3 text-xs">
           <div className="flex items-center gap-2 text-ink">
-            <ShieldAlert className="size-4 text-amber" />
+            <ShieldAlert className="size-4 text-warn" />
             <span>Approve running release preflight gate and generating Cloudflare Free deployment command?</span>
           </div>
           <div className="flex items-center gap-2">
@@ -140,7 +346,7 @@ export function DeployReadinessPanel() {
               type="button"
               disabled={preparing}
               onClick={() => void preparePublish()}
-              className="rounded bg-amber px-2.5 py-1 font-medium text-void"
+              className="rounded bg-warn px-2.5 py-1 font-medium text-void"
             >
               {preparing ? "Verifying..." : "Approve Preflight"}
             </button>
@@ -163,6 +369,266 @@ export function DeployReadinessPanel() {
         <div className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-danger">{error}</div>
       ) : null}
 
+      {/* Deployment Launcher */}
+      <div className="space-y-3 rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DEPLOY_TARGETS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTarget(item.id)}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-xs font-medium",
+                  target === item.id
+                    ? "border-accent bg-accent/15 text-ink"
+                    : "border-line bg-void text-mist hover:text-ink",
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center rounded-lg border border-line bg-void p-0.5 text-xs">
+            {(["preview", "production"] as const).map((env) => (
+              <button
+                key={env}
+                type="button"
+                onClick={() => setEnvironment(env)}
+                className={cn(
+                  "rounded px-2.5 py-1 capitalize",
+                  environment === env
+                    ? env === "production"
+                      ? "bg-warn/20 font-medium text-warn"
+                      : "bg-raised font-medium text-ink"
+                    : "text-mist hover:text-ink",
+                )}
+              >
+                {env}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {(target === "vercel" || target === "cloudflare") && (
+            <input
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Project name (optional)"
+              className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+            />
+          )}
+          {target === "netlify" && (
+            <input
+              value={siteId}
+              onChange={(e) => setSiteId(e.target.value)}
+              placeholder="Netlify Site ID"
+              className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+            />
+          )}
+          {target === "cloudflare" && (
+            <input
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              placeholder="Cloudflare Account ID"
+              className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+            />
+          )}
+          {target === "docker" && (
+            <input
+              value={imageName}
+              onChange={(e) => setImageName(e.target.value)}
+              placeholder="Docker image name (e.g. thryvexa-app)"
+              className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+            />
+          )}
+          {target === "github" && (
+            <>
+              <input
+                value={githubOwner}
+                onChange={(e) => setGithubOwner(e.target.value)}
+                placeholder="GitHub owner"
+                className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+              />
+              <input
+                value={githubRepo}
+                onChange={(e) => setGithubRepo(e.target.value)}
+                placeholder="GitHub repo"
+                className="h-8 rounded border border-line bg-void px-2.5 text-xs text-ink outline-none focus:border-accent"
+              />
+            </>
+          )}
+          {target !== "docker" && (
+            <input
+              type="password"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              placeholder="API Token (or save encrypted below)"
+              autoComplete="off"
+              className="h-8 rounded border border-line bg-void px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
+            />
+          )}
+          <button
+            type="button"
+            disabled={deploying}
+            onClick={() => void executeDeployRequest(buildDeployPayload())}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg hover:opacity-90 disabled:opacity-50"
+          >
+            <Rocket className="size-3.5" />
+            {deploying
+              ? "Deploying..."
+              : environment === "production"
+                ? `Deploy ${target} (Production · HITL)`
+                : `Deploy ${target} (Preview)`}
+          </button>
+        </div>
+      </div>
+
+      {/* Live Build Logs & Recent Deployments */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="space-y-2 rounded-xl border border-line bg-panel p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-ink">Deployment History ({deployments.length})</span>
+            <button
+              type="button"
+              onClick={() => void loadDeployments()}
+              className="text-[11px] text-accent hover:underline"
+            >
+              Refresh
+            </button>
+          </div>
+          {deployments.length === 0 ? (
+            <p className="text-xs text-mist">No deployments executed yet for this workspace.</p>
+          ) : (
+            <div className="max-h-52 space-y-1.5 overflow-y-auto">
+              {deployments.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setSelectedDeployment(d)}
+                  className={cn(
+                    "flex w-full items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs",
+                    selectedDeployment?.id === d.id
+                      ? "border-accent/50 bg-raised"
+                      : "border-line bg-void hover:bg-raised",
+                  )}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 font-medium text-ink">
+                      <span className="uppercase">{d.target}</span>
+                      <span className="text-dim">·</span>
+                      <span>{d.environment}</span>
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-dim">
+                      {d.deploymentUrl || d.externalId || d.id}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] uppercase",
+                      d.status === "succeeded"
+                        ? "bg-ok/15 text-ok"
+                        : d.status === "pending_approval"
+                          ? "bg-warn/15 text-warn"
+                          : d.status === "building"
+                            ? "bg-accent/15 text-accent"
+                            : "bg-danger/15 text-danger",
+                    )}
+                  >
+                    {d.status}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-xl border border-line bg-panel p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-ink">Live Build &amp; Deploy Logs</span>
+            {selectedDeployment?.deploymentUrl ? (
+              <a
+                href={selectedDeployment.deploymentUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+              >
+                Open URL <ExternalLink className="size-3" />
+              </a>
+            ) : null}
+          </div>
+          <pre className="custom-scroll h-44 overflow-auto rounded-lg border border-line bg-void p-2.5 font-mono text-[11px] whitespace-pre-wrap text-mist">
+            {selectedDeployment
+              ? selectedDeployment.buildLogs || selectedDeployment.error || "No logs captured."
+              : "Select or trigger a deployment to inspect streamed provider logs."}
+          </pre>
+        </div>
+      </div>
+
+      {/* Encrypted Environment Variables (Vault-Backed) */}
+      <div className="space-y-3 rounded-xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-ink">
+            <KeyRound className="size-3.5 text-accent" />
+            <span>
+              Encrypted Environment Variables ({target} · {environment})
+            </span>
+          </div>
+          <span className="font-mono text-[10px] text-dim">AES-256-GCM encrypted at rest · masked on read</span>
+        </div>
+
+        <form className="flex flex-wrap gap-2" onSubmit={(e) => void handleSaveEnvVar(e)}>
+          <input
+            value={newEnvKey}
+            onChange={(e) => setNewEnvKey(e.target.value)}
+            placeholder="ENV_KEY (e.g. VERCEL_TOKEN)"
+            className="h-8 min-w-36 flex-1 rounded border border-line bg-void px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
+          />
+          <input
+            type="password"
+            value={newEnvValue}
+            onChange={(e) => setNewEnvValue(e.target.value)}
+            placeholder="Secret value"
+            autoComplete="off"
+            className="h-8 min-w-44 flex-1 rounded border border-line bg-void px-2.5 font-mono text-xs text-ink outline-none focus:border-accent"
+          />
+          <button
+            type="submit"
+            disabled={savingEnv || !newEnvKey.trim() || !newEnvValue}
+            className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-50"
+          >
+            <Plus className="size-3.5" />
+            {savingEnv ? "Saving..." : "Save Env"}
+          </button>
+        </form>
+
+        {envVars.length > 0 ? (
+          <div className="divide-y divide-line rounded-lg border border-line bg-void">
+            {envVars.map((item) => (
+              <div key={item.id} className="flex items-center justify-between gap-2 px-3 py-2 font-mono text-xs">
+                <span className="text-ink">{item.envKey}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-dim">{item.maskedValue}</span>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${item.envKey}`}
+                    onClick={() => void handleDeleteEnvVar(item.envKey)}
+                    className="text-dim hover:text-danger"
+                  >
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="text-xs text-mist">No encrypted environment variables saved for {target} ({environment}).</p>
+        )}
+      </div>
+
+      {/* Preflight Checks */}
       {report ? (
         <div className="grid gap-3 md:grid-cols-2">
           {report.checks.map((c) => (
@@ -170,7 +636,7 @@ export function DeployReadinessPanel() {
               {c.status === "pass" ? (
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" />
               ) : c.status === "warn" ? (
-                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber" />
+                <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" />
               ) : (
                 <ShieldAlert className="mt-0.5 size-4 shrink-0 text-danger" />
               )}
@@ -183,7 +649,7 @@ export function DeployReadinessPanel() {
                       c.status === "pass"
                         ? "bg-ok/15 text-ok"
                         : c.status === "warn"
-                          ? "bg-amber/15 text-amber"
+                          ? "bg-warn/15 text-amber"
                           : "bg-danger/15 text-danger",
                     )}
                   >
@@ -228,7 +694,7 @@ export function DeployReadinessPanel() {
         </div>
 
         <div className="space-y-1.5 rounded-xl border border-line bg-panel p-4">
-          <div className="font-mono text-[10px] text-dim uppercase">Rollback & Incident Plan</div>
+          <div className="font-mono text-[10px] text-dim uppercase">Rollback &amp; Incident Plan</div>
           {(report?.rollbackChecklist ?? []).map((item) => (
             <div key={item} className="text-xs text-mist">
               • {item}
