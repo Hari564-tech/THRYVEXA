@@ -19,9 +19,7 @@ import { switchDesktopWorkspaceFolder, useNexusDesktop } from "@/lib/desktop-bri
 import { authEnabled, signOut } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useIdeStore } from "@/lib/ide-store";
-import { useLibrary } from "@/lib/library-store";
 import { useTYC } from "@/lib/store";
-import { useCrew } from "@/lib/crew-store";
 import { cn } from "@/lib/utils";
 import { LogoGlyph } from "../Logo";
 import { ModelPicker } from "../ModelPicker";
@@ -31,9 +29,7 @@ export function TopNav() {
   const setView = useTYC((s) => s.setView);
   const setSettingsOpen = useTYC((s) => s.setSettingsOpen);
   const isThinking = useTYC((s) => s.isThinking);
-  const crewRunning = useCrew((s) => s.running);
-  const libraryProjects = useLibrary((s) => s.projects);
-
+  const orchestrating = useIdeStore((s) => s.orchestrating);
   const ideStatus = useIdeStore((s) => s.ideStatus);
   const workspaceScope = useIdeStore((s) => s.workspaceScope);
   const desktop = useNexusDesktop();
@@ -49,7 +45,7 @@ export function TopNav() {
   const setBottomOpen = useIdeStore((s) => s.setBottomPanelOpen);
   const { user, isPending } = useCurrentUserState();
 
-  const running = isThinking || crewRunning;
+  const running = isThinking || orchestrating;
   const aiOnline = Boolean(ideStatus?.llm?.ai);
 
   const shareWorkspace = async () => {
@@ -97,13 +93,6 @@ export function TopNav() {
           title="Switch active repository or saved project"
         >
           <option value={activeWorkspaceName}>{activeWorkspaceName}</option>
-          {libraryProjects
-            .filter((p) => p.name !== activeWorkspaceName)
-            .map((p) => (
-              <option key={p.id} value={p.name}>
-                {p.name}
-              </option>
-            ))}
         </select>
 
         {desktop ? (

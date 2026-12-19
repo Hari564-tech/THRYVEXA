@@ -111,8 +111,6 @@ export const AgentDefinitionSchema = z.object({
     backoffMs: z.number().int().min(250).max(15_000),
   }),
   failurePolicy: AgentFailurePolicySchema,
-  /** @deprecated Legacy UI compatibility field; will be removed in M6. */
-  legacyBotId: z.string().optional(),
 });
 
 export type AgentDefinition = z.infer<typeof AgentDefinitionSchema>;

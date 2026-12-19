@@ -42,16 +42,6 @@ export async function streamChat(opts: {
   attachments?: ChatAttachmentPayload[];
   tools: ToolFlags;
   model: string;
-  botId?: string;
-  workspace?: string;
-  crew?: {
-    project: string;
-    brief: string;
-    lane: string;
-    owner: string;
-    shared: string;
-    intent: "pass" | "ask" | "ship";
-  };
   onDelta: (chunk: string) => void;
   onReasoning?: (chunk: string) => void;
   onStatus?: (phase: string) => void;
@@ -78,9 +68,6 @@ export async function streamChat(opts: {
       routingMode,
       tools: opts.tools,
       model: opts.model,
-      botId: opts.botId,
-      workspace: opts.workspace,
-      crew: opts.crew,
     }),
     signal: opts.signal,
   });

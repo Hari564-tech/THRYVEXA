@@ -18,9 +18,9 @@ export const Route = createFileRoute("/api/workspace")({
               tokens: 0,
             });
           }
-          const { loadWorkspace, usageTokens } = await import("@/lib/workspace.server");
-          const snapshot = await loadWorkspace(user.id);
-          const tokens = await usageTokens();
+          const { loadUserWorkspaceSnapshot, getUserUsageTokens } = await import("@/modules/workspace/snapshot.server");
+          const snapshot = await loadUserWorkspaceSnapshot(user.id);
+          const tokens = await getUserUsageTokens(user.id);
           return Response.json({ ok: true, authenticated: true, snapshot, tokens });
         } catch (err) {
           console.error("[workspace] read failed", err);
@@ -58,8 +58,8 @@ export const Route = createFileRoute("/api/workspace")({
           return Response.json({ error: "Invalid workspace." }, { status: 400 });
         }
         try {
-          const { saveWorkspace } = await import("@/lib/workspace.server");
-          const snapshot = await saveWorkspace(body, userId);
+          const { saveUserWorkspaceSnapshot } = await import("@/modules/workspace/snapshot.server");
+          const snapshot = await saveUserWorkspaceSnapshot(userId, body);
           return Response.json({
             ok: true,
             revision: snapshot.revision,

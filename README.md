@@ -1,115 +1,110 @@
-# THRYVEXA — Autonomous AI Development Platform
+# THRYVEXA — Production Agentic Desktop IDE
 
-> **Build Beyond Limits.**  
-> **Powered by Traya Yukti Core**
+> **Build Beyond Limits.** · **Powered by Traya Yukti Core**
 
-Open-source, local-first + desktop-native autonomous multi-agent AI engineering workstation evolving directly from the **TYC AI (`Traya Yukti Core`)** platform.
-
-> Current Status: **Public Beta Candidate (`M0`–`M13` Complete)**.  
-> See [PROGRESS.md](PROGRESS.md), [CHANGELOG.md](CHANGELOG.md), and [docs/AUDIT.md](docs/AUDIT.md) for milestone verification logs.
-
-## Implemented Capabilities (`M0`–`M13`)
-
-- **Authentication & Multi-Tenant Project Isolation (`M3`)**: Better Auth email/password sessions (`/login`, `/api/auth/$`), `requireApiUser` guards, `ide_projects` ownership checks (`401`/`403`), and Supabase Row Level Security (`supabase/migrations/0001_nexus_core.sql`).
-- **OpenRouter BYOK & Multi-Provider Model Gateway (`M4`)**: Live OpenRouter `/api/v1/models` catalog normalization, `/api/v1/key` validation, session-memory BYOK header forwarding (`x-openrouter-key` — zero DB/`localStorage` persistence), automatic retry/fallback chain (`groq-gpt-120b`, `groq-qwen-27b`, `gemini-flash`, OpenRouter slugs), and per-call USD cost accounting.
-- **15-Agent Server DAG Runtime & Streaming SSE (`M5`)**: Supervisor decomposition + 15 specialized agents (`supervisor`, `planner`, `architect`, `researcher`, `ui-ux`, `frontend`, `backend`, `database`, `debugger`, `testing`, `browser`, `security`, `code-review`, `devops`, `documentation`), file write locks, dependency scheduling, human approval pausing/resumption, and live `Plan`/`Activity`/`Approvals`/`History` UI (`RightIntelligencePanel`), preserving all legacy TYC rooms (`ChatWindow`, `CrewRoom`, `GroupRoom`, `BotsFloor`, `SitesView`).
-- **Project Memory & Symbol Indexing (`M6`)**: Language-aware symbol extraction (`TypeScript`/`JS`/`SQL`/`Markdown`), DB-persisted file indexing (`ide_project_files`), secret-redacted scoped memory (`ide_project_memory`), and token-budgeted context retrieval filtered by agent scope (`/api/context/memory`, `KnowledgeHub`).
-- **Atomic File Operations & Rollback (`M7`)**: Path-guarded workspace writes (`resolveSafeWorkspacePath`), `.env`/`.git`/`.grok` blocks, SHA-256 optimistic conflict checks (`409`), line-level unified diffs, persistent `ide_change_sets` rollback history, and local Monaco Editor (`Save`, `Diff`, `Rollback`, `+ New File`).
-- **Restricted Local Companion Runner (`M8`)**: `classifyCommand` policy (`allow` / `approval_required` / `block`), env secret scrubbing before child spawn, `stdout`/`stderr` secret redaction, timeout/byte caps, TypeScript/generic diagnostic parsing, `ide_audit_logs`, `/api/runner`, and `BottomPanel` Terminal execution.
-- **SSRF-Guarded Playwright Browser QA (`M9`)**: Loopback/public-HTTPS/`srcDoc` Playwright audits checking Desktop (`1280×800`) + Mobile (`390×844`) horizontal overflow, DOM visibility, console/page/network errors, basic a11y checks, and screenshot thumbnails (`/api/browser-qa` + `Preview -> Run QA`).
-- **Bounded Debugger Self-Correction & Security Review Loop (`M10`)**: Reproducible command failure -> `debugger` diagnosis & minimal patch -> atomic `ide_change_sets` write -> immediate re-verification -> independent `code-review` & security verdict with automatic rollback on critical issues (`/api/orchestrator/repair`).
-- **Custom Agents, Live MCP Tools & Git/GitHub Sync (`M11`)**: Versioned custom agents (`ide_agents`, `ide_agent_versions`, `ide_agent_tool_permissions`) with `403` isolation, SSRF-safe HTTPS JSON-RPC MCP `initialize` + `tools/list` + approval-gated `tools/call`, and local Git commit + approval-gated push/PR controls (`/api/agents/custom`, `/api/mcp/tools`, `/api/git`).
-- **Zero-Budget Cloudflare & Supabase Deployment Center (`M12`)**: Free-tier Cloudflare Pages (`wrangler.toml`), Supabase RLS parity, `.env.example` validator, live `src/` secret leak scanner, live `/api/health` probe, and rollback checklist (`/api/deploy/readiness`, [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
-
-## Tech Stack
-
-- **Frontend**: React 19, TypeScript, TanStack Start / Router, Vite 8, Tailwind CSS v4, Monaco Editor, Zustand, Zod, Lucide Icons
-- **Server / DB**: Node.js (`v22+`), Nitro (`vercel` preset), PGLite (zero-config local WASM Postgres), `pg` (Neon / Supabase Postgres), Better Auth
-- **QA & Tooling**: Node test runner (`--experimental-strip-types`), ESLint, Prettier, Playwright Chromium
-
-## Quick Start (Local Development)
-
-1. Copy `.env.example` to `.env` and populate your own API keys (never commit `.env`):
-   ```bash
-   cp .env.example .env
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Run development server (port `8080`):
-   ```bash
-   npm run dev
-   ```
-4. Verify production build, types, lint, and full automated test suite:
-   ```bash
-   npm run build
-   npm run typecheck
-   npm run lint
-   npm test
-   ```
-   - `npm test` runs all 24 application unit and integration suites via `scripts/run-tests.mjs`.
-   - `npm run test:scripts` executes the inherited upstream starter-template harness self-tests (which assert an unconfigured starter with `VITE_AUTH_ENABLED=false` and empty `migrations/` rather than THRYVEXA's auth-enabled configuration).
-
-## Documentation Index
-
-- [docs/AUDIT.md](docs/AUDIT.md) — Full 13-point evidence-based repository audit and gap analysis
-- [docs/DESKTOP_ARCHITECTURE.md](docs/DESKTOP_ARCHITECTURE.md) — Electron Desktop architecture, embedded backend lifecycle, and `userData` persistence
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Zero-budget Cloudflare Pages Free + Supabase RLS deployment & rollback guide
-- [ARCHITECTURE.md](ARCHITECTURE.md) — Modular system architecture and verification stages
-- [SECURITY.md](SECURITY.md) — BYOK policy, path containment, SSRF guards, command policy, and RLS design
-- [DATABASE.md](DATABASE.md) — Dual PGLite/PostgreSQL schema and Supabase RLS strategy
-- [PROGRESS.md](PROGRESS.md) — Milestone-by-milestone completion and test evidence tracker
-- [CHANGELOG.md](CHANGELOG.md) — Engineering changelog
+**THRYVEXA v2** is a desktop-native and web-capable autonomous **Agentic IDE** built with **Electron 45 + TanStack Start + Nitro + React 19 + Tailwind CSS v4 + PostgreSQL / PGLite**. It plans, edits, previews, tests, verifies, and deploys full-stack web applications end-to-end with zero generic AI templates, zero simulated tool stubs, and native protocol implementations across Model Routing, MCP, Plugins, and Cloud Deployments.
 
 ---
 
-## Desktop Application (Standalone Installable Builds)
+## Architecture Highlights
 
-**THRYVEXA** ships as a standalone desktop application powered by Electron + an automatically managed embedded Nitro Node backend (`ELECTRON_RUN_AS_NODE=1`) + local PGLite persistence inside the OS application data directory (`%APPDATA%\THRYVEXA` on Windows). End users do **not** need Node.js, npm, browsers, or terminals to run the installed desktop app.
+### 1. Pure Multi-Agent Execution Engine & Custom Agent Studio
+- **15 Specialized Built-In Agents (`src/modules/agents/catalog.ts`)**: `supervisor`, `planner`, `architect`, `researcher`, `ui-ux`, `frontend`, `backend`, `database`, `debugger`, `testing`, `browser`, `security`, `code-review`, `devops`, and `documentation`.
+- **Autonomous DAG Orchestrator (`src/modules/orchestrator/`)**: Dependency-locked execution, write-path conflict detection, budget enforcement, structured single-retry planner JSON repair (zero hardcoded fallback DAGs), and per-task model assignment (`ide_tasks.model_id`).
+- **Loop Engine & Self-Verification (`src/modules/loop-engine/`, `src/modules/verifier/`)**: 11-phase durable state machine with `runProjectVerification()` (`typecheck`, `lint`, `test`, `build`, static security guard) and bounded automated repair + independent review loops.
+- **Full-Stack Scaffolding Blueprints & Security Guard (`src/modules/agent-runtime/scaffolder-guard.server.ts`)**: Blueprints for Next.js App Router, TanStack Start, Express + PostgreSQL, and Vite + React SPA, with automated checks for hardcoded live keys, `eval`/`new Function`/`exec`, SQL interpolation, missing Zod validation, and unauthenticated mutating endpoints.
+- **Custom Agent Studio (`src/components/ide/CustomAgentBuilder.tsx`, `/api/agents/custom`, `/api/agents/custom/run`)**: Create, edit, version, roll back, and run custom agents with system prompts, `AGENTS.md` rules, assigned skills, bound MCP servers, capability permissions, temperature/maxTokens, and model routing.
 
-### Installing THRYVEXA (End Users)
+### 2. `AGENTS.md` Standard & Hot-Loadable Skills Registry
+- **Workspace Instructions (`src/modules/skills/agents-md.server.ts`)**: Discovers `AGENTS.md` and `AGENT.md` within 2 directory levels via `resolveSafeWorkspacePath()`, wrapping them in `[UNTRUSTED_WORKSPACE_INSTRUCTIONS]` delimiters against prompt injection.
+- **6 Bundled Engineering & Design Skills (`skills/*/SKILL.md`)**:
+  - `ui-ux-precision` — 4px/8px grid, modular typography, WCAG AA contrast, 60fps critically damped spring physics
+  - `fullstack-architecture` — modular full-stack scaffolding & layering
+  - `api-database-engineering` — Zod validation, parameterized SQL, dual PGLite/PostgreSQL migrations
+  - `security-hardening` — AES-256-GCM vault, secret redaction, SSRF/path guards, HITL approval gates
+  - `testing-verification` — real unit/integration tests and deterministic checks
+  - `deployment-ops` — Vercel, Netlify, Cloudflare, Docker, and GitHub CI workflows
+- **Hot-Loading (`src/modules/skills/registry.server.ts`)**: Precedence across packaged resources (`process.resourcesPath/skills`), repo `skills/`, workspace `.thryvexa/skills/` & `.agents/skills/`, and user `~/.thryvexa/skills/`, with debounced `fs.watch` reloading and `ide_skills` DB toggles.
 
-#### Windows (`.exe`)
-1. Download **`THRYVEXA-Setup-<version>-x64.exe`** (NSIS installer built on Windows via `npm run desktop:dist`) from GitHub Releases.
-2. Double-click the executable.
-   - **Unsigned build notice:** Local/community builds are unsigned by default unless release signing secrets are supplied in CI. If Windows SmartScreen displays *"Windows protected your PC"*, click **More info** -> **Run anyway**.
-3. Complete the installer wizard (creates Start Menu and Desktop shortcuts and allows custom installation directory selection).
-4. Launch **THRYVEXA** directly from the Desktop or Start Menu icon. An animated THRYVEXA splash reveal runs while the embedded backend and local database initialize on a private loopback port (`127.0.0.1`).
+### 3. Universal Streaming Model Router & Native Ollama Lifecycle
+- **Native Streaming Parsers (`src/modules/model-gateway/stream.server.ts`)**: Zero external AI SDK. Supports OpenAI, Anthropic, Google Gemini, xAI (Grok), DeepSeek, Groq, Mistral, Together AI, Fireworks AI, Perplexity, Cohere, OpenRouter/OmniRouter-compatible endpoints, custom OpenAI-compatible base URLs, and local **Ollama**.
+- **Routing & Hybrid Fallback**: Per-task (`ide_tasks.model_id`) → per-agent (`customAgent.modelId`) → role (`roleModels`) → default resolution with `auto`, `hybrid`, `local_only`, and `cloud_only` fallback policies.
+- **Ollama Lifecycle (`src/modules/model-gateway/ollama.server.ts`, `/api/ollama`)**: Auto-detects `/api/version`, `/api/tags`, and `/api/ps` (loaded VRAM models), streams `/api/pull` progress, and supports `DELETE /api/delete`.
 
-#### macOS (`.dmg`) & Linux (`.AppImage` / `.deb`)
-- Configuration targets are defined cleanly in [electron-builder.yml](electron-builder.yml) and the CI matrix template [docs/ci/release-desktop.yml](docs/ci/release-desktop.yml) (copy to `.github/workflows/release-desktop.yml` in a repo authorized with GitHub `workflow` scope) for native GitHub Actions runners (`macos-latest`, `ubuntu-latest`).
-- On Linux: `chmod +x THRYVEXA-<version>-x64.AppImage && ./THRYVEXA-<version>-x64.AppImage` or `sudo apt install ./THRYVEXA-<version>-x64.deb`.
+### 4. Real MCP Client & Sandboxed Plugin SDK
+- **MCP Client (`src/modules/integrations/mcp-client.server.ts`)**: Genuine native implementations for `stdio` (pooled via `McpStdioPool` with scrubbed env, ring-buffered `stderr` logs, 10-min idle reaper), `sse`, and `streamable_http` transports supporting `initialize`, `tools/list`, `tools/call`, `resources/*`, and `prompts/*`. Includes SSRF guards (`allow_localhost` opt-in; link-local/metadata `169.254.0.0/16` always blocked).
+- **Sandboxed Plugin SDK (`src/modules/plugins/`)**: Real adapters for **WhatsApp** (Meta Business Cloud API + HMAC-SHA256 webhook verification), **Email** (raw Node TLS/STARTTLS SMTP, native IMAP4rev1, Gmail OAuth2), **Slack** (Web API & webhooks), **GitHub** (REST v3), and custom HMAC-signed webhooks/REST connectors.
+- See [docs/PLUGINS_AND_MCP.md](docs/PLUGINS_AND_MCP.md) for full configuration and security details.
 
-### First Launch, Workspaces & API Keys
-1. On first launch after installation, the **Welcome to THRYVEXA** animated onboarding modal guides you through local runtime checks, workspace folder selection (`Open Folder...`), and model setup.
-2. **Offline local models (Ollama):** Install Ollama locally, then verify connection under **Settings -> Models & Ollama**.
-3. **Cloud models / OpenRouter BYOK / Groq / Gemini:** Configure OpenRouter BYOK under **Settings -> API Keys (BYOK)** or set environment keys in your user data `.env` file.
-4. **Opening a local project:** Click **Open Folder** in Explorer, **File -> Open Folder...** (`Ctrl+O` / `Cmd+O`), or pick from **File -> Open Recent**.
+### 5. Desktop Workbench, Embedded Browser & Real Deployment Engine
+- **Workbench UI**: Monaco editor (`MonacoPane`), file explorer (`ExplorerPane`), persistent multi-tab pure-Node terminal (`session-manager.server.ts` with 500-line ANSI buffer and HITL gating on Level >= 3 commands), unified diff/patch viewer (`DiffReviewPanel`).
+- **Embedded Live Preview Browser (`PreviewBrowserPanel.tsx`, `electron/preview.ts`)**: Isolated Electron `WebContentsView` (`persist:thryvexa-preview`) with console & network inspection, z-order coordination for modals, plus sandboxed iframe fallback in web mode and Playwright Browser QA (`/api/browser-qa`).
+- **Real Deployment Engine (`src/modules/deploy/`)**: Real HTTP/CLI deployment adapters for **Vercel**, **Netlify**, **Cloudflare Pages/Workers**, **Docker** (hardened multi-stage non-root Dockerfile), and **GitHub** (Actions workflow generation, dispatch & run status), with AES-256-GCM encrypted per-project environment variables (`ide_project_env_vars`) and mandatory HITL gating for production deployments.
 
-### Updating, Uninstalling & Troubleshooting
-- **Checking for updates:** Open **Settings -> Desktop & Updates** (or **Help -> Check for Updates...**). Updates check GitHub Releases and prompt before downloading/restarting.
-- **Uninstalling (Windows):** Use **Settings -> Apps -> Installed apps -> THRYVEXA -> Uninstall**. By default (`deleteAppDataOnUninstall: false`), your local database, workspaces, and logs under `%APPDATA%\THRYVEXA` are preserved safely.
-- **Troubleshooting & Logs:**
-  - If the backend fails to boot, the **THRYVEXA Engine Recovery** window displays backend diagnostic output alongside **Retry & Restart Backend**, **Open Logs Folder**, and **Clear Safe Cache** (which preserves your database and projects).
-  - Desktop & backend logs rotate under `<userData>/logs/main.log`.
+### 6. Authentication, Encrypted Secret Vault & Execution Safety
+- **Authentication (`src/lib/auth/`)**: Better Auth email/password sessions + direct Google & GitHub OAuth buttons (configured via env vars), fail-closed `requireApiUser()` guards, and owner-scoped database queries.
+- **Secret Vault (`src/modules/security/vault.server.ts`, `electron/vault.ts`)**: `v2:` AES-256-GCM encryption at rest backed by Electron `safeStorage` OS keychain (`<userData>/vault.key.enc`) on Desktop, with graceful `0o600` local keyfile fallback on headless hosts. Zero plaintext secrets in `localStorage`, DB columns, or logs.
+- **Global HITL Approval Gate (`ApprovalGateModal.tsx`, `src/modules/security/approvals.server.ts`, `/api/approvals`)**: Blocks destructive file ops, Level >= 3 shell commands, outbound plugin messages, mutating MCP tools (per policy), and production deployments until explicitly approved.
 
-### Building Desktop Installers from Source (Maintainers)
+### 7. Precision UI/UX & Motion Tokens
+- Strict **4px/8px spatial grid** (`--space-1`..`--space-8`), modular typographic scale (`--text-xs`..`--text-2xl`), `tabular-nums` metrics, WCAG AA contrast across dark obsidian and light themes, and critically damped 60fps spring curves (`--ease-spring: cubic-bezier(0.22, 1, 0.36, 1)`) honoring `prefers-reduced-motion`.
 
-```powershell
-# 1. Install dependencies & download Electron runtime binary
+---
+
+## Setup & Development
+
+### Prerequisites
+- **Node.js 22+** (Node 23+ supported with `--experimental-strip-types`)
+- **npm 10+**
+- Optional: **Ollama** installed locally for offline/hybrid inference
+
+### Installation & Local Dev
+
+```bash
+# 1. Copy environment template (never commit .env)
+cp .env.example .env
+
+# 2. Install dependencies
 npm install
-node node_modules/electron/install.js
 
-# 2. Launch live Vite + Electron dev desktop
+# 3. Start web dev server (http://127.0.0.1:8080)
+npm run dev
+
+# 4. Or launch live Electron + Vite desktop IDE
 npm run desktop:dev
-
-# 3. Build standalone Nitro backend + Electron main process
-npm run desktop:build
-
-# 4a. Package unpacked desktop directory only (fast smoke artifact under dist-electron/)
-npm run desktop:package
-
-# 4b. Package native distributable installer (run on Windows for .exe, macOS for .dmg, Linux for .AppImage/.deb)
-npm run desktop:dist
 ```
+
+### Verification Commands
+
+```bash
+# Typecheck web & Electron main/preload
+npm run typecheck
+npx tsc -p electron/tsconfig.json --noEmit
+
+# Lint & auth invariant checks
+npm run lint
+npm run check:auth
+
+# Run full unit, integration & acceptance test suite (M1-M6)
+npm test
+
+# Production web build & DB migration
+npm run build
+
+# Standalone Electron + Nitro desktop build & packaging
+npm run desktop:build
+npm run desktop:package   # Unpacked directory in dist-electron/
+npm run desktop:dist      # Native installer (.exe / .dmg / .AppImage)
+```
+
+---
+
+## Documentation Index
+
+- [AGENTS.md](AGENTS.md) — Engineering standard, architecture conventions, and security rules for agents and contributors
+- [docs/PLUGINS_AND_MCP.md](docs/PLUGINS_AND_MCP.md) — MCP transport configuration (`stdio`/`sse`/`streamable_http`) & Sandboxed Plugin SDK guide
+- [docs/DESKTOP_ARCHITECTURE.md](docs/DESKTOP_ARCHITECTURE.md) — Electron shell, embedded Nitro backend lifecycle, `safeStorage` vault, and `WebContentsView` preview
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Real deployment pipelines (Vercel, Netlify, Cloudflare, Docker, GitHub) & encrypted env vars
+- [SECURITY.md](SECURITY.md) — Vault encryption, secret redaction, path containment, SSRF guards, command policy, and HITL design
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Modular runtime architecture overview
+- [DATABASE.md](DATABASE.md) — Dual PGLite / PostgreSQL schema (`migrations/0001..0007`) and RLS policies

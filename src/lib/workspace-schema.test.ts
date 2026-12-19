@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { knowledgeDigest, sanitizeSnapshot } from "./workspace-schema.ts";
 
-test("sanitize drops secrets-shaped fields and keeps a crew note", () => {
+test("sanitize drops secrets-shaped fields and keeps valid THRYVEXA workspace entries", () => {
   const result = sanitizeSnapshot({
     conversations: [
       {
@@ -10,38 +10,48 @@ test("sanitize drops secrets-shaped fields and keeps a crew note", () => {
         title: "Launch",
         preview: "Three moves",
         mode: "chat",
-        botId: "kite",
+        agentId: "planner",
         updatedAt: 10,
-        messages: [{ id: "m_1", role: "user", content: "What ships this week?", createdAt: 10, token: "sk-secret" }],
+        messages: [
+          {
+            id: "m_1",
+            role: "user",
+            content: "What ships this week?",
+            createdAt: 10,
+            token: "sk-secret",
+          },
+        ],
       },
     ],
     sites: [],
-    crew: [
+    knowledge: [{ id: "k_1", title: "Doctrine", body: "No invented customers.", updatedAt: 4 }],
+    projects: [
       {
-        id: "crew_1",
-        name: "Launch",
-        brief: "Ship the page",
-        lanes: ["strategy", "not-a-lane"],
-        turns: [],
-        artifacts: [],
-        tasks: [{ id: "task_1", title: "Write the offer", lane: "strategy", status: "open" }],
-        createdAt: 10,
-        updatedAt: 11,
+        id: "p_1",
+        name: "THRYVEXA Launch",
+        status: "Strategy",
+        agentId: "architect",
+        prompt: "Three moves.",
+        updatedAt: 5,
+      },
+      {
+        id: "p_bad",
+        name: "Invalid",
+        status: "Open",
+        agentId: "nonexistent-agent",
+        prompt: "Should drop.",
+        updatedAt: 5,
       },
     ],
-    crewActiveId: "crew_1",
-    knowledge: [{ id: "k_1", title: "Doctrine", body: "No invented customers.", updatedAt: 4 }],
-    projects: [{ id: "p_1", name: "TYC Launch", status: "Strategy", botId: "kite", prompt: "Three moves.", updatedAt: 5 }],
-    apps: ["github", "not-an-app"],
-    datadog: { apiKey: "should-never-persist" },
+    apiKeys: { openai: "sk-should-never-persist" },
   });
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.value.apps.length, 1);
-  assert.equal(result.value.apps[0], "github");
-  assert.equal(result.value.crew[0]?.lanes.length, 1);
-  assert.equal(result.value.crew[0]?.tasks[0]?.title, "Write the offer");
-  assert.equal("datadog" in result.value, false);
+  assert.equal(result.value.conversations[0]?.agentId, "planner");
+  assert.equal(result.value.projects.length, 1);
+  assert.equal(result.value.projects[0]?.agentId, "architect");
+  assert.equal("apiKeys" in result.value, false);
+  assert.equal("token" in result.value.conversations[0].messages[0], false);
   assert.equal(result.value.knowledge[0]?.title, "Doctrine");
 });
 

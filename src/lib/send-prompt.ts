@@ -1,8 +1,6 @@
 import { ChatRequestError, streamChat, type ChatAttachmentPayload } from "./ai-client";
-import { findBot } from "./bots";
-import { useCrew } from "./crew-store";
+import { findSpecializedAgent } from "@/modules/agents/catalog";
 import { useIdeStore } from "./ide-store";
-import { currentWorkspaceBrief } from "./integrations-store";
 import { extractHtml, siteTitleFrom } from "./parse-site";
 import { useTYC } from "./store";
 import { toast } from "sonner";
@@ -11,8 +9,8 @@ let activeAbort: AbortController | null = null;
 const lastPromptByConversation = new Map<string, SendPromptOptions>();
 
 function startPhases() {
-  const bot = findBot(useTYC.getState().activeBot);
-  const steps = bot.phases;
+  const agent = findSpecializedAgent(useTYC.getState().activeAgentId);
+  const steps = [`${agent.name} reading context`, `${agent.name} planning`, `${agent.name} executing`];
   let i = 0;
   useTYC.getState().setThinkingPhase(steps[0]);
   return setInterval(() => {
@@ -85,12 +83,10 @@ async function runTurn(opts: {
       chatMode: opts.promptOpts?.chatMode,
       workspaceAgent: opts.promptOpts?.workspaceAgent,
       projectId: opts.promptOpts?.projectId,
-      agentId: opts.promptOpts?.agentId,
+      agentId: opts.promptOpts?.agentId ?? useTYC.getState().activeAgentId,
       attachments: opts.promptOpts?.attachments,
       tools: useTYC.getState().tools,
       model: useTYC.getState().model,
-      botId: useTYC.getState().activeBot,
-      workspace: currentWorkspaceBrief(),
       signal: abort.signal,
       onDelta: (chunk) => {
         arm(idleLimit);
@@ -178,16 +174,6 @@ export async function sendPrompt(content: string, promptOpts?: SendPromptOptions
       store = useTYC.getState();
     } else {
       toast.message("Still answering. Press stop, or wait a moment.");
-      return false;
-    }
-  }
-  if (useCrew.getState().running) {
-    const crew = useCrew.getState();
-    const liveTurn = crew.projects.some((p) => p.turns?.some((t) => t.streaming));
-    if (!liveTurn) {
-      crew.setRun(false);
-    } else {
-      toast.message("The crew is still writing. Stop it, or wait.");
       return false;
     }
   }

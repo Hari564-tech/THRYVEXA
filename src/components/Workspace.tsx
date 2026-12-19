@@ -2,19 +2,13 @@ import { useEffect } from "react";
 import { Menu } from "lucide-react";
 import { authEnabled } from "@/lib/auth/client";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { useCrew } from "@/lib/crew-store";
 import { useIdeStore } from "@/lib/ide-store";
-import { useIntegrations } from "@/lib/integrations-store";
-import { useLibrary } from "@/lib/library-store";
 import { usePreferencesStore } from "@/lib/preferences-store";
 import { useTYC } from "@/lib/store";
 import { startWorkspaceSync } from "@/lib/workspace-sync";
 import { KnowledgeHub, ProjectsView, SitesView } from "./AppViews";
-import { BotsFloor } from "./BotsFloor";
 import { ChatWindow } from "./ChatWindow";
 import { CommandPalette } from "./CommandPalette";
-import { CrewRoom } from "./CrewRoom";
-import { GroupRoom } from "./GroupRoom";
 import { LogoGlyph } from "./Logo";
 import { SettingsDialog } from "./SettingsDialog";
 import { Sidebar } from "./Sidebar";
@@ -29,6 +23,7 @@ import {
   SkillsExplorerView,
   TestingView,
 } from "./ide/IdeFeatureViews";
+import { ApprovalGateModal } from "./ide/ApprovalGateModal";
 import { CustomAgentBuilder } from "./ide/CustomAgentBuilder";
 import { DeployReadinessPanel } from "./ide/DeployReadinessPanel";
 import { DesktopOnboardingAndEvents } from "./ide/DesktopOnboardingAndEvents";
@@ -64,9 +59,6 @@ export function Workspace() {
     void (async () => {
       await Promise.all([
         useTYC.persist.rehydrate(),
-        useCrew.persist.rehydrate(),
-        useIntegrations.persist.rehydrate(),
-        useLibrary.persist.rehydrate(),
         useIdeStore.persist.rehydrate(),
         usePreferencesStore.persist.rehydrate(),
       ]);
@@ -144,9 +136,6 @@ export function Workspace() {
         {view === "home" && <ChatWindow />}
         {(view === "knowledge" || view === "memory") && <KnowledgeHub />}
         {view === "sites" && <SitesView />}
-        {view === "bots" && <BotsFloor />}
-        {view === "crew" && <CrewRoom />}
-        {view === "group" && <GroupRoom />}
         {view === "projects" && <ProjectsView />}
         {view === "agents" && (
           <div className="custom-scroll min-h-0 flex-1 overflow-y-auto">
@@ -191,6 +180,7 @@ export function Workspace() {
         </div>
       )}
 
+      <ApprovalGateModal enabled={isAuthenticated} />
       <CommandPalette />
       <DesktopOnboardingAndEvents authenticated={isAuthenticated} />
       <SettingsDialog />

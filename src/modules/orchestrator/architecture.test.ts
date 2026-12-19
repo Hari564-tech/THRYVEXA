@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SPECIALIZED_AGENTS, legacyBotToAgent } from "../agents/catalog.ts";
+import { SPECIALIZED_AGENTS, findSpecializedAgent } from "../agents/catalog.ts";
 import { SPECIALIZED_AGENT_IDS } from "../agents/types.ts";
 import { DEFAULT_MODEL_CATALOG, estimateCostUsd, selectModelRoute } from "../model-gateway/registry.ts";
 import {
@@ -11,16 +11,16 @@ import {
 } from "./dag.ts";
 import type { ExecutionBudget, TaskNode } from "./types.ts";
 
-test("all 15 specialized agents and legacy TYC bot mappings are configured", () => {
+test("all 15 specialized agents are configured cleanly", () => {
   assert.equal(SPECIALIZED_AGENTS.length, 15);
   const ids = new Set(SPECIALIZED_AGENTS.map((a) => a.id));
   for (const required of SPECIALIZED_AGENT_IDS) {
     assert.equal(ids.has(required), true, `Missing agent ${required}`);
   }
-  assert.equal(legacyBotToAgent("forge").id, "frontend");
-  assert.equal(legacyBotToAgent("anvil").id, "backend");
-  assert.equal(legacyBotToAgent("sentinel").id, "security");
-  assert.equal(legacyBotToAgent("core").id, "supervisor");
+  assert.equal(findSpecializedAgent("frontend").id, "frontend");
+  assert.equal(findSpecializedAgent("backend").id, "backend");
+  assert.equal(findSpecializedAgent("security").id, "security");
+  assert.equal(findSpecializedAgent("supervisor").id, "supervisor");
 });
 
 test("validateTaskGraph accepts valid DAG and rejects cycles and unknown dependencies", () => {

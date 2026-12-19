@@ -1,29 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { BookOpen, Database, FolderLock, MessagesSquare, Plus, RefreshCw, Trash2, Users } from "lucide-react";
-import { toast } from "sonner";
+import { Database, FolderLock, Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { IndexedProjectFile, ProjectMemoryRecord } from "@/modules/project-context/context.server";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { findBot, isBotId, type BotId } from "@/lib/bots";
-import type { LaneId } from "@/lib/crew";
-import { useCrew } from "@/lib/crew-store";
-import { useIdeStore } from "@/lib/ide-store";
-import { SEED_KNOWLEDGE, useLibrary } from "@/lib/library-store";
-import { useTYC } from "@/lib/store";
-import { sendPrompt } from "@/lib/send-prompt";
-import { siteTitleFrom } from "@/lib/parse-site";
 import type { IdeProjectRecord } from "@/modules/projects/projects.server";
-import { BotStage } from "./BotStage";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { useIdeStore } from "@/lib/ide-store";
+import { siteTitleFrom } from "@/lib/parse-site";
+import { useTYC } from "@/lib/store";
 
 export function KnowledgeHub() {
   const { user, isPending } = useCurrentUserState();
-  const notes = useLibrary((s) => s.knowledge);
-  const addNote = useLibrary((s) => s.addNote);
-  const removeNote = useLibrary((s) => s.removeNote);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [openId, setOpenId] = useState<string | null>(notes[0]?.id ?? null);
-
   const [dbMemories, setDbMemories] = useState<ProjectMemoryRecord[]>([]);
   const [indexedFiles, setIndexedFiles] = useState<IndexedProjectFile[]>([]);
   const [indexing, setIndexing] = useState(false);
@@ -106,20 +92,20 @@ export function KnowledgeHub() {
   return (
     <ViewShell
       title="Memory & Codebase Context"
-      copy="Persistent architecture decisions, codebase symbol index injected into the 15-agent DAG, and shared TYC workspace notes."
+      copy="Persistent architecture decisions and symbol indexes injected into the 15-agent DAG and custom agents."
     >
       <div className="mb-6 space-y-3 rounded-xl border border-line bg-panel p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-medium text-ink">
             <Database className="size-4 text-accent" />
-            <span>Codebase Indexer & Scoped Project Memory</span>
+            <span>Codebase Indexer &amp; Scoped Project Memory</span>
           </div>
           {user && !user.isDevFallback ? (
             <button
               type="button"
               onClick={() => void runIndexer()}
               disabled={indexing}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-void px-3 text-xs font-medium text-ink hover:bg-raised disabled:opacity-50"
+              className="tvx-interactive inline-flex h-8 items-center gap-1.5 rounded-lg border border-line bg-void px-3 text-xs font-medium text-ink hover:bg-raised disabled:opacity-50"
             >
               <RefreshCw className={indexing ? "size-3.5 animate-spin" : "size-3.5"} />
               {indexing ? "Indexing symbols..." : `Index Workspace (${indexedFiles.length} files)`}
@@ -129,7 +115,7 @@ export function KnowledgeHub() {
 
         {!isPending && (!user || user.isDevFallback) ? (
           <div className="flex items-center justify-between gap-3 rounded-lg border border-line bg-void px-3 py-2 text-xs text-mist">
-            <span>Sign in to persist per-project architecture memory & symbol indexes.</span>
+            <span>Sign in to persist per-project architecture memory &amp; symbol indexes.</span>
             <Link to="/login" className="rounded bg-accent px-2.5 py-1 text-xs font-medium text-accent-fg">
               Sign in
             </Link>
@@ -167,7 +153,7 @@ export function KnowledgeHub() {
               <button
                 type="submit"
                 disabled={!memTitle.trim() || !memContent.trim()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-40"
+                className="tvx-interactive inline-flex h-8 items-center gap-1.5 rounded-md bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-40"
               >
                 <Plus className="size-3.5" />
                 Save Scoped Memory
@@ -198,7 +184,9 @@ export function KnowledgeHub() {
                   </div>
                 ))}
               </div>
-            ) : null}
+            ) : (
+              <p className="text-xs text-dim">No scoped memory entries saved yet.</p>
+            )}
 
             {indexedFiles.length > 0 ? (
               <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border border-line bg-void p-2.5 font-mono text-[11px]">
@@ -213,90 +201,6 @@ export function KnowledgeHub() {
           </>
         )}
       </div>
-
-      <form
-        className="mb-4 space-y-2 rounded-xl border border-line p-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          addNote({ title, body });
-          setTitle("");
-          setBody("");
-        }}
-      >
-        <input
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          placeholder="Note title"
-          maxLength={120}
-          className="h-10 w-full rounded-lg border border-line bg-void px-3 text-sm outline-none placeholder:text-dim"
-        />
-        <textarea
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          placeholder="What should every bot treat as true?"
-          maxLength={4000}
-          className="min-h-24 w-full resize-y rounded-lg border border-line bg-void px-3 py-2 text-sm outline-none placeholder:text-dim"
-        />
-        <button
-          type="submit"
-          disabled={!title.trim() || !body.trim()}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-40"
-        >
-          <Plus className="size-4" />
-          Save note
-        </button>
-      </form>
-      {notes.length === 0 ? (
-        <div className="space-y-3 rounded-xl border border-dashed border-line bg-void p-4">
-          <p className="text-sm text-mist">
-            No workspace notes yet. Add project doctrine above or load labeled example notes for testing.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              for (const sample of [...SEED_KNOWLEDGE].reverse()) {
-                addNote({
-                  title: `[Example] ${sample.title}`,
-                  body: sample.body,
-                });
-              }
-              toast.success("Loaded labeled example notes");
-            }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-3 text-xs text-mist transition hover:bg-raised hover:text-ink"
-          >
-            <BookOpen className="size-3.5" />
-            Load Sample Notes (Example)
-          </button>
-        </div>
-      ) : (
-        <div className="divide-y divide-line rounded-xl border border-line">
-          {notes.map((note) => {
-            const open = openId === note.id;
-            return (
-              <article key={note.id} className="px-4 py-3">
-                <div className="flex items-start gap-3">
-                  <button type="button" className="flex min-w-0 flex-1 items-start gap-3 text-left" onClick={() => setOpenId(open ? null : note.id)}>
-                    <BookOpen className="mt-0.5 size-4 shrink-0 text-mist" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium">{note.title}</span>
-                      <span className="block text-xs text-mist">{open ? "Saved for the crew" : note.body.slice(0, 88)}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${note.title}`}
-                    className="grid size-8 shrink-0 place-items-center rounded-md text-mist hover:text-danger"
-                    onClick={() => removeNote(note.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </button>
-                </div>
-                {open && <p className="mt-3 whitespace-pre-wrap pl-7 text-sm leading-6 text-mist">{note.body}</p>}
-              </article>
-            );
-          })}
-        </div>
-      )}
     </ViewShell>
   );
 }
@@ -309,10 +213,10 @@ export function SitesView() {
   const newChat = useTYC((s) => s.newChat);
 
   return (
-    <ViewShell title="Sites" copy="Websites TYC AI has built in this workspace.">
+    <ViewShell title="Sites" copy="Generated web applications and HTML previews saved in this workspace.">
       <button
         type="button"
-        className="mb-4 inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg"
+        className="tvx-interactive mb-4 inline-flex h-10 items-center rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg"
         onClick={() => {
           setMode("build");
           newChat();
@@ -321,7 +225,7 @@ export function SitesView() {
         New website
       </button>
       {sites.length === 0 ? (
-        <p className="text-sm text-mist">No sites yet. Ask TYC to build one.</p>
+        <p className="text-sm text-mist">No sites yet. Ask THRYVEXA in Build mode to create one.</p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           {sites.map((site) => (
@@ -341,7 +245,7 @@ export function SitesView() {
                   />
                 </div>
                 <div className="flex items-center justify-between px-3 py-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 text-left">
                     <div className="truncate text-sm font-medium">{site.title}</div>
                     <div className="truncate text-xs text-mist">{site.prompt}</div>
                   </div>
@@ -367,16 +271,7 @@ export function SitesView() {
 
 export function ProjectsView() {
   const { user, isPending } = useCurrentUserState();
-  const setBot = useTYC((s) => s.setBot);
-  const thinking = useTYC((s) => s.isThinking);
-  const projects = useLibrary((s) => s.projects);
-  const addProject = useLibrary((s) => s.addProject);
-  const removeProject = useLibrary((s) => s.removeProject);
   const setActiveWorkspaceName = useIdeStore((s) => s.setActiveWorkspaceName);
-
-  const [name, setName] = useState("");
-  const [prompt, setPrompt] = useState("");
-  const [botId, setBotId] = useState<BotId>("kite");
 
   const [dbProjects, setDbProjects] = useState<IdeProjectRecord[]>([]);
   const [dbLoading, setDbLoading] = useState(false);
@@ -439,7 +334,7 @@ export function ProjectsView() {
   return (
     <ViewShell
       title="Projects"
-      copy="Manage isolated authenticated database projects alongside quick TYC crew starter workspaces."
+      copy="Manage isolated, authenticated THRYVEXA workspaces backed by PGLite / PostgreSQL."
     >
       <div className="mb-6 rounded-xl border border-line bg-panel p-4">
         <div className="flex items-center justify-between gap-2">
@@ -482,10 +377,10 @@ export function ProjectsView() {
               <button
                 type="submit"
                 disabled={!dbName.trim()}
-                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-40"
+                className="tvx-interactive inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-accent px-3 text-xs font-medium text-accent-fg disabled:opacity-40"
               >
                 <Plus className="size-3.5" />
-                Create Isolated Project
+                Create Project
               </button>
             </form>
             {dbError ? <p className="mt-2 text-xs text-danger">{dbError}</p> : null}
@@ -538,143 +433,8 @@ export function ProjectsView() {
           </>
         )}
       </div>
-
-      <form
-        className="mb-4 space-y-2 rounded-xl border border-line p-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          addProject({ name, status: "Open", botId, prompt });
-          setName("");
-          setPrompt("");
-        }}
-      >
-        <div className="grid gap-2 sm:grid-cols-[1fr_9rem]">
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Project name"
-            maxLength={80}
-            className="h-10 w-full rounded-lg border border-line bg-void px-3 text-sm outline-none placeholder:text-dim"
-          />
-          <select
-            value={botId}
-            onChange={(event) => {
-              if (isBotId(event.target.value)) setBotId(event.target.value);
-            }}
-            className="h-10 rounded-lg border border-line bg-void px-2 text-sm outline-none"
-            aria-label="Lead bot"
-          >
-            {["kite", "veda", "forge", "anvil", "muse", "scribe", "sentinel"].map((id) => (
-              <option key={id} value={id}>
-                {findBot(id as BotId).name}
-              </option>
-            ))}
-          </select>
-        </div>
-        <textarea
-          value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
-          placeholder="The brief this project starts from"
-          maxLength={2000}
-          className="min-h-20 w-full resize-y rounded-lg border border-line bg-void px-3 py-2 text-sm outline-none placeholder:text-dim"
-        />
-        <button
-          type="submit"
-          disabled={!name.trim() || !prompt.trim()}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-fg disabled:opacity-40"
-        >
-          <Plus className="size-4" />
-          Add project
-        </button>
-      </form>
-      <button
-        type="button"
-        className="mb-2 flex h-12 w-full items-center gap-3 rounded-xl border border-line px-4 text-left hover:bg-raised"
-        onClick={() => useTYC.getState().setView("crew")}
-      >
-        <Users className="size-4 text-mist" />
-        <span>
-          <span className="block text-sm font-medium">Open the crew</span>
-          <span className="block text-xs text-mist">The shared board for one brief</span>
-        </span>
-      </button>
-      <button
-        type="button"
-        className="mb-4 flex h-12 w-full items-center gap-3 rounded-xl border border-line px-4 text-left hover:bg-raised"
-        onClick={() => useTYC.getState().setView("group")}
-      >
-        <MessagesSquare className="size-4 text-mist" />
-        <span>
-          <span className="block text-sm font-medium">Group bots chat</span>
-          <span className="block text-xs text-mist">They share the work, fix bugs, and the UI</span>
-        </span>
-      </button>
-      <div className="divide-y divide-line rounded-xl border border-line">
-        {projects.map((p) => {
-          const bot = findBot(p.botId);
-          return (
-            <div key={p.id} className="flex items-center gap-2 px-3 py-2">
-              <button
-                type="button"
-                disabled={thinking}
-                className="flex min-w-0 flex-1 items-center gap-3 py-1 text-left disabled:opacity-50"
-                onClick={() => {
-                  setBot(p.botId);
-                  useTYC.getState().setView("home");
-                  void sendPrompt(p.prompt);
-                }}
-              >
-                <BotStage motion={bot.motion} className="size-10 shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">{p.name}</span>
-                  <span className="block text-xs text-mist">
-                    {bot.name} · {p.status}
-                  </span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="h-10 shrink-0 rounded-lg border border-line px-3 text-xs text-mist hover:bg-raised hover:text-ink"
-                onClick={() => openShared(p, "crew")}
-              >
-                Crew
-              </button>
-              <button
-                type="button"
-                className="h-10 shrink-0 rounded-lg border border-line px-3 text-xs text-mist hover:bg-raised hover:text-ink"
-                onClick={() => openShared(p, "group")}
-              >
-                Group
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${p.name}`}
-                className="grid size-8 shrink-0 place-items-center rounded-md text-mist hover:text-danger"
-                onClick={() => removeProject(p.id)}
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
     </ViewShell>
   );
-}
-
-function openShared(p: { name: string; status: string; prompt: string }, view: "crew" | "group") {
-  const lanes: LaneId[] =
-    view === "group"
-      ? ["strategy", "frontend", "backend", "marketing", "brand", "review"]
-      : p.status === "Build"
-        ? ["frontend", "backend", "review"]
-        : p.status === "Research"
-          ? ["research", "strategy", "review"]
-          : p.status === "Creative"
-            ? ["brand", "marketing", "frontend"]
-            : ["strategy", "marketing", "ops", "review"];
-  useCrew.getState().create({ name: p.name, brief: p.prompt, lanes });
-  useTYC.getState().setView(view);
 }
 
 function ViewShell({ title, copy, children }: { title: string; copy: string; children: React.ReactNode }) {

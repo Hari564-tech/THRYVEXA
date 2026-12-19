@@ -1,7 +1,7 @@
 import { ArrowUp, Globe, Mic, Plus, Sparkles, AppWindow, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTYC } from "@/lib/store";
-import { findBot } from "@/lib/bots";
+import { findSpecializedAgent } from "@/modules/agents/catalog";
 import { sendPrompt, stopGeneration } from "@/lib/send-prompt";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +11,7 @@ export function ChatInput() {
   const toggleTool = useTYC((s) => s.toggleTool);
   const setMode = useTYC((s) => s.setMode);
   const thinking = useTYC((s) => s.isThinking);
-  const bot = findBot(useTYC((s) => s.activeBot));
+  const agent = findSpecializedAgent(useTYC((s) => s.activeAgentId));
   const fileRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -92,7 +92,7 @@ export function ChatInput() {
             ref={areaRef}
             rows={1}
             value={value}
-            placeholder={bot.placeholder}
+            placeholder={`Ask ${agent.name} to plan, build, verify, or debug...`}
             suppressHydrationWarning
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={(e) => {

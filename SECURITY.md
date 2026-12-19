@@ -1,4 +1,4 @@
-# NEXUS IDE Security Architecture
+# THRYVEXA Security Architecture
 
 Security is enforced through explicit server-side boundaries under [`src/modules/security/`](src/modules/security/), SSRF validators across remote endpoints, approval gates on side effects, and PostgreSQL Row Level Security under [`supabase/migrations/0001_nexus_core.sql`](supabase/migrations/0001_nexus_core.sql).
 

@@ -7,7 +7,6 @@ import type { Mode, ToolFlags } from "@/lib/types";
 import { runWorkspaceAgentTurn } from "@/modules/agent-runtime/workspace-agent.server";
 import {
   findSpecializedAgent,
-  legacyBotToAgent,
   SPECIALIZED_AGENTS,
 } from "@/modules/agents/catalog";
 import {
@@ -60,66 +59,20 @@ type Incoming = {
   fallbackPolicy?: string;
   tools?: ToolFlags;
   model?: string;
-  botId?: string;
   workspace?: string;
   attachments?: { kind: "file" | "code" | "image"; name: string; content?: string }[];
-  crew?: {
-    project?: string;
-    brief?: string;
-    lane?: string;
-    owner?: string;
-    shared?: string;
-    intent?: string;
-  };
 };
 
 function clip(value: unknown, max: number) {
   return typeof value === "string" ? value.replace(/\s+\n/g, "\n").slice(0, max) : "";
 }
 
-function resolvePersonaAgent(agentId?: string, botId?: string) {
+function resolvePersonaAgent(agentId?: string) {
   if (agentId?.trim()) {
     const exact = SPECIALIZED_AGENTS.find((a) => a.id === agentId.trim());
     if (exact) return exact;
   }
-  if (botId?.trim()) {
-    return legacyBotToAgent(botId.trim());
-  }
   return findSpecializedAgent("supervisor");
-}
-
-function crewAddendum(crew?: Incoming["crew"]) {
-  const project = clip(crew?.project, 140);
-  if (!project) return "";
-  const intent = crew?.intent === "pass" || crew?.intent === "ship" || crew?.intent === "ask" ? crew.intent : "ask";
-  const lines = [
-    "",
-    "You are seated in a shared team session. Do not redo another seat's job or contradict verified workspace state.",
-    `Project: ${project}`,
-    `Brief: ${clip(crew?.brief, 2000)}`,
-    `Your seat: ${clip(crew?.lane, 48)} · ${clip(crew?.owner, 48)}`,
-    `Intent: ${intent}`,
-    "Shared board:",
-    clip(crew?.shared, 7000) || "(The board is empty. Work from the brief.)",
-  ];
-  if (intent === "pass") {
-    lines.push(
-      "Write only your own artifact directly addressing the user's brief and project. Start with these exact lines and nothing before them:",
-      "TITLE: <six words or fewer>",
-      "STATUS: ready",
-      "---",
-      "Then write the artifact in markdown. Do not fabricate external sources or citations if web access is unavailable.",
-    );
-  } else if (intent === "ship") {
-    lines.push(
-      "Ship the one-page site from the board. Do not invent a different company. Leave out every claim marked blocked. Follow the website builder format.",
-    );
-  } else {
-    lines.push(
-      "Answer directly in your own role for the user's project brief. Never substitute unrelated template briefs or fabricate external sources.",
-    );
-  }
-  return lines.join("\n");
 }
 
 function chatModeAddendum(
@@ -172,7 +125,6 @@ function buildChatSystemPrompt(options: {
   tools: ToolFlags;
   persona: { name: string; role: string; systemPrompt: string };
   buildWanted: boolean;
-  crew?: Incoming["crew"];
   workspace?: string;
   chatMode?: IdeChatMode;
   attachments?: Incoming["attachments"];
@@ -215,7 +167,6 @@ function buildChatSystemPrompt(options: {
     lines.join("\n"),
     options.agentsMdBlock,
     options.skillsBlock,
-    crewAddendum(options.crew),
     workspaceAddendum(options.workspace),
     chatModeAddendum(options.chatMode, options.persona, options.attachments),
     options.connectorPrompt,
@@ -317,7 +268,7 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        const specialist = resolvePersonaAgent(body.agentId, body.botId);
+        const specialist = resolvePersonaAgent(body.agentId);
         const persona = customAgent
           ? { name: customAgent.name, role: customAgent.role, systemPrompt: customAgent.systemPrompt }
           : { name: specialist.name, role: specialist.role, systemPrompt: specialist.systemPrompt };
@@ -414,24 +365,20 @@ export const Route = createFileRoute("/api/chat")({
               .catch(() => "")
           : "";
 
-        const intent = body.crew?.intent;
-        const crewed = Boolean(clip(body.crew?.project, 8));
         const explicitCodeChatMode =
           body.chatMode === "ask" ||
           body.chatMode === "plan" ||
           body.chatMode === "debug" ||
           body.chatMode === "review";
         const buildWanted =
-          intent === "ship" ||
-          (!crewed &&
-            !explicitCodeChatMode &&
-            (body.chatMode === "build" || tools.build || mode === "build" || specialist.id === "frontend"));
+          !explicitCodeChatMode &&
+          (body.chatMode === "build" || tools.build || mode === "build" || specialist.id === "frontend");
         const think =
           !buildWanted &&
           (tools.think || mode === "think" || specialist.id === "researcher" || specialist.id === "security");
         const maxTokens =
           customAgent?.maxTokens ??
-          (body.chatMode === "build" || buildWanted ? 6000 : think || crewed ? 2800 : 2000);
+          (body.chatMode === "build" || buildWanted ? 6000 : think ? 2800 : 2000);
         const temperature =
           customAgent?.temperature ??
           (body.chatMode === "debug" || body.chatMode === "build" || mode === "code" || specialist.id === "backend"
@@ -445,7 +392,6 @@ export const Route = createFileRoute("/api/chat")({
           tools,
           persona,
           buildWanted,
-          crew: body.crew,
           workspace: body.workspace,
           chatMode: body.chatMode,
           attachments: body.attachments,
@@ -486,7 +432,7 @@ export const Route = createFileRoute("/api/chat")({
               const useWorkspaceAgent =
                 body.workspaceAgent === true ||
                 Boolean(customAgent) ||
-                (!crewed && Boolean(body.chatMode));
+                Boolean(body.chatMode);
 
               if (useWorkspaceAgent) {
                 const project = sessionUser

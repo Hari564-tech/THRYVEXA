@@ -9,17 +9,14 @@ import {
   GitBranch,
   MessageSquare,
   MessageSquarePlus,
-  MessagesSquare,
   PanelLeft,
   Rocket,
   Search,
   Server,
   Settings,
-  Sparkles,
   Store,
   TestTube2,
   Trash2,
-  Users,
   Workflow,
   Wrench,
 } from "lucide-react";
@@ -46,11 +43,8 @@ const IDE_NAV: { id: AppView; label: string; icon: LucideIcon }[] = [
   { id: "analytics", label: "Analytics", icon: BarChart3 },
 ];
 
-const TYC_ROOMS_NAV: { id: AppView; label: string; icon: LucideIcon }[] = [
+const WORKSPACE_ROOMS_NAV: { id: AppView; label: string; icon: LucideIcon }[] = [
   { id: "home", label: "Chat", icon: MessageSquare },
-  { id: "crew", label: "Crew board", icon: Users },
-  { id: "group", label: "Group bots", icon: MessagesSquare },
-  { id: "bots", label: "TYC Bots", icon: Sparkles },
   { id: "sites", label: "Sites", icon: AppWindow },
 ];
 
@@ -198,10 +192,10 @@ export function Sidebar() {
           </div>
 
           {!collapsed && (
-            <div className="mt-4 px-2 pb-1 text-[10px] font-medium tracking-wider text-dim uppercase">Traya Core</div>
+            <div className="mt-4 px-2 pb-1 text-[10px] font-medium tracking-wider text-dim uppercase">Studio</div>
           )}
           <div className="mt-0.5 space-y-0.5">
-            {TYC_ROOMS_NAV.map((item) => {
+            {WORKSPACE_ROOMS_NAV.map((item) => {
               const Icon = item.icon;
               const selected = view === item.id;
               return (

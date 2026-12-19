@@ -1,4 +1,4 @@
-# NEXUS IDE — Zero-Budget Deployment & Operations Guide
+# THRYVEXA — Deployment & Operations Guide
 
 ## 1. Deployment Architecture (₹0 Target)
 

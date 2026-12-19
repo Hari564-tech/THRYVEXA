@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * End-to-end verification of the ACTUAL packaged Electron executable
- * (`dist-electron/win-unpacked/NEXUS IDE.exe` on Windows) with an isolated userData
+ * (`dist-electron/win-unpacked/THRYVEXA.exe` on Windows) with an isolated userData
  * sandbox directory and NO external dev server.
  */
 import assert from "node:assert/strict";
@@ -90,7 +90,7 @@ async function main() {
   mkdirSync(CUSTOM_WORKSPACE_DIR, { recursive: true });
   writeFileSync(
     join(CUSTOM_WORKSPACE_DIR, "hello-desktop.ts"),
-    'export const greeting = "NEXUS IDE Standalone Desktop";\n',
+    'export const greeting = "THRYVEXA Standalone Desktop";\n',
     "utf8",
   );
 
@@ -215,7 +215,7 @@ async function main() {
     await win1.reload({ waitUntil: "networkidle" });
     await win1.getByText("hello-desktop.ts").first().waitFor({ state: "visible", timeout: 15_000 });
     await win1.getByText("hello-desktop.ts").first().click();
-    await win1.getByText("NEXUS IDE Standalone Desktop").first().waitFor({ state: "visible", timeout: 15_000 });
+    await win1.getByText("THRYVEXA Standalone Desktop").first().waitFor({ state: "visible", timeout: 15_000 });
 
     // Verify unconfigured AI / Browser QA / Runner policies & UI flows inside packaged Electron
     // (Run intentional 503/403 probes via context.request to avoid Chromium console noise while sharing session cookies)
@@ -317,9 +317,9 @@ async function main() {
     await win1.getByRole("heading", { name: "MCP Servers & Tool Registry" }).waitFor({ state: "visible", timeout: 10_000 });
     await win1.screenshot({ path: join(ROOT, "screenshots", "desktop-4-mcp.png") });
 
-    // Verify Crew board & Group bots layouts at 1440x900 with zero horizontal overflow
+    // Verify primary THRYVEXA v2 views at 1440x900 with zero horizontal overflow
     await win1.setViewportSize({ width: 1440, height: 900 });
-    for (const roomLabel of ["Crew board", "Group bots"]) {
+    for (const roomLabel of ["Agents", "Skills", "Deployment"]) {
       await win1.getByTitle(roomLabel, { exact: true }).first().click();
       await win1.waitForTimeout(300);
       const overflow = await win1.evaluate(() => ({

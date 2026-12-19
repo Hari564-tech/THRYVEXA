@@ -1,25 +1,24 @@
 import { useState } from "react";
-import { AlertCircle, CheckCircle2, Copy, ExternalLink, KeyRound, Mail, RefreshCw, Send, Server, Settings, Share2, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
+import { AlertCircle, Bot, CheckCircle2, Copy, ExternalLink, KeyRound, Mail, RefreshCw, Send, Server, Settings, Share2, ThumbsDown, ThumbsUp, Volume2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Message } from "@/lib/types";
-import { findBot } from "@/lib/bots";
+import { findSpecializedAgent, SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
 import { regenerateLast } from "@/lib/send-prompt";
 import { extractHtml, siteTitleFrom, stripSiteFence } from "@/lib/parse-site";
 import { Markdown } from "./markdown";
 import { ThinkingTrace } from "./ThinkingTrace";
-import { BotStage } from "./BotStage";
 import { cn } from "@/lib/utils";
 
 export function ChatMessage({
   message,
   conversationId,
-  botId,
+  agentId,
 }: {
   message: Message;
   conversationId: string;
-  botId?: string;
+  agentId?: string;
 }) {
   const react = useTYC((s) => s.reactToMessage);
   const setPreview = useTYC((s) => s.setPreview);
@@ -28,7 +27,8 @@ export function ChatMessage({
   const [gmailSending, setGmailSending] = useState(false);
   const [gmailSentDetail, setGmailSentDetail] = useState<string | null>(null);
   const isUser = message.role === "user";
-  const bot = findBot(botId);
+  const matched = SPECIALIZED_AGENTS.find((a) => a.id === agentId);
+  const agent = findSpecializedAgent(matched?.id ?? "supervisor");
 
   const speak = () => {
     window.speechSynthesis.cancel();
@@ -106,8 +106,10 @@ export function ChatMessage({
   return (
     <div className="w-full">
       <div className="mb-2 flex items-center gap-2">
-        <BotStage motion={bot.motion} working={Boolean(message.streaming)} className="size-7" />
-        <span className="text-xs text-mist">{bot.name}</span>
+        <span className={cn("grid size-6 place-items-center rounded-full border border-line bg-panel text-accent", message.streaming && "animate-pulse")}>
+          <Bot className="size-3.5" />
+        </span>
+        <span className="text-xs text-mist">{agent.name}</span>
       </div>
       {message.streaming && empty ? (
         <div className="py-1" aria-live="polite">

@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { findBot, isBotId, type BotId } from "./bots";
+import { SPECIALIZED_AGENTS, findSpecializedAgent } from "@/modules/agents/catalog";
+import { SPECIALIZED_AGENT_IDS, type SpecializedAgentId } from "@/modules/agents/types";
 import { ALLOWED_MODEL_IDS, DEFAULT_MODEL } from "./models";
 import { extractHtml, siteTitleFrom } from "./parse-site";
-import { SEED_CONVERSATIONS, SEED_SITES } from "./sample-data";
 import {
   APP_VIEWS,
   type AgentStepRecord,
@@ -33,7 +33,7 @@ type TYCState = {
   commandOpen: boolean;
   settingsOpen: boolean;
   settingsSection: string | null;
-  activeBot: BotId;
+  activeAgentId: SpecializedAgentId;
   isThinking: boolean;
   thinkingPhase: string;
   thinkingStartedAt: number;
@@ -51,7 +51,7 @@ type TYCState = {
   setCommandOpen: (open: boolean) => void;
   setSettingsOpen: (open: boolean) => void;
   openSettingsSection: (section: string) => void;
-  setBot: (botId: BotId) => void;
+  setActiveAgent: (agentId: SpecializedAgentId) => void;
   newChat: () => void;
   selectConversation: (id: string) => void;
   deleteConversation: (id: string) => void;
@@ -83,6 +83,11 @@ type TYCState = {
   regenerate: () => { conversationId: string; userContent: string; assistantId: string } | null;
 };
 
+const VALID_AGENT_IDS = new Set<string>(SPECIALIZED_AGENT_IDS);
+function isSpecializedAgentId(v: unknown): v is SpecializedAgentId {
+  return typeof v === "string" && VALID_AGENT_IDS.has(v);
+}
+
 function titleFrom(content: string) {
   const t = content.replace(/\s+/g, " ").trim();
   return t.length > 42 ? `${t.slice(0, 42)}…` : t || "New conversation";
@@ -104,8 +109,8 @@ export const useTYC = create<TYCState>()(
       mode: "agent",
       model: DEFAULT_MODEL,
       tools: { web: false, think: false, build: false },
-      conversations: SEED_CONVERSATIONS,
-      sites: SEED_SITES,
+      conversations: [],
+      sites: [],
       activeId: null,
       sidebarOpen: false,
       sidebarCollapsed: false,
@@ -115,7 +120,7 @@ export const useTYC = create<TYCState>()(
       commandOpen: false,
       settingsOpen: false,
       settingsSection: null,
-      activeBot: "core",
+      activeAgentId: "supervisor",
       isThinking: false,
       thinkingPhase: "Thinking",
       thinkingStartedAt: 0,
@@ -166,26 +171,15 @@ export const useTYC = create<TYCState>()(
         userTouched = true;
         set({ settingsOpen: true, settingsSection: section });
       },
-      setBot: (botId) => {
+      setActiveAgent: (agentId) => {
         userTouched = true;
-        const bot = findBot(botId);
+        const agent = SPECIALIZED_AGENTS.find((a) => a.id === agentId) ?? findSpecializedAgent("supervisor");
         const current = get().activeConversation();
-        const tools = { ...get().tools };
-        if (bot.tools.web !== undefined) tools.web = bot.tools.web;
-        if (bot.tools.think !== undefined) tools.think = bot.tools.think;
-        if (bot.tools.build !== undefined) tools.build = bot.tools.build;
-        if (bot.id === "core") {
-          tools.think = false;
-          tools.build = false;
-        }
         const resetThread = Boolean(
-          current && current.messages.length > 0 && (current.botId ?? "core") !== bot.id,
+          current && current.messages.length > 0 && (current.agentId ?? "supervisor") !== agent.id,
         );
         set({
-          activeBot: bot.id,
-          mode: bot.mode,
-          tools,
-          view: get().view,
+          activeAgentId: agent.id,
           ...(resetThread ? { activeId: null, isThinking: false } : {}),
         });
       },
@@ -211,7 +205,7 @@ export const useTYC = create<TYCState>()(
           previewTitle: lastSite?.siteHtml
             ? siteTitleFrom(lastSite.siteHtml, convo?.title ?? "Preview")
             : get().previewTitle,
-          activeBot: isBotId(convo?.botId) ? convo.botId : get().activeBot,
+          activeAgentId: isSpecializedAgentId(convo?.agentId) ? convo.agentId : get().activeAgentId,
           mode: convo?.mode ?? get().mode,
         });
       },
@@ -241,8 +235,11 @@ export const useTYC = create<TYCState>()(
           streaming: true,
           reasoning: "",
         };
-        const phase = mode === "build" || get().tools.build ? "Analyzing the brief" : findBot(get().activeBot).phases[0];
-        const botId = get().activeBot;
+        const agentId = get().activeAgentId;
+        const phase =
+          mode === "build" || get().tools.build
+            ? "Analyzing the brief"
+            : `${findSpecializedAgent(agentId).name} planning`;
         if (!activeId) {
           const conversationId = uid("c");
           const convo: Conversation = {
@@ -251,7 +248,7 @@ export const useTYC = create<TYCState>()(
             preview: content,
             messages: [user, assistant],
             mode,
-            botId,
+            agentId,
             updatedAt: Date.now(),
           };
           set({
@@ -272,7 +269,7 @@ export const useTYC = create<TYCState>()(
                   title: c.messages.length ? c.title : titleFrom(content),
                   preview: content,
                   messages: [...c.messages, user, assistant],
-                  botId: c.botId ?? botId,
+                  agentId: c.agentId ?? agentId,
                   updatedAt: Date.now(),
                 }
               : c,
@@ -484,22 +481,22 @@ export const useTYC = create<TYCState>()(
       },
     }),
     {
-      name: "tyc-ai-v7",
+      name: "thryvexa-workspace-v2",
       skipHydration: true,
       merge: (persisted, current) => {
         const live = current as TYCState;
         if (userTouched) return live;
         const stored = (persisted ?? {}) as Partial<TYCState>;
         const model = stored.model && ALLOWED_MODEL_IDS.has(stored.model) ? stored.model : live.model;
-        const rawConvos = (stored.conversations ?? live.conversations)
-          .filter((c) => c && c.id !== "c_site" && c.id !== "c_startup" && c.id !== "c_python");
-        const rawSites = (stored.sites ?? live.sites)
-          .filter((s) => s && s.id !== "s_aether");
+        const rawConvos = stored.conversations ?? live.conversations;
+        const rawSites = stored.sites ?? live.sites;
+        const view = stored.view && APP_VIEWS.includes(stored.view) ? stored.view : "ide";
         return {
           ...live,
           ...stored,
+          view,
           model,
-          activeBot: isBotId(stored.activeBot) ? stored.activeBot : live.activeBot,
+          activeAgentId: isSpecializedAgentId(stored.activeAgentId) ? stored.activeAgentId : live.activeAgentId,
           conversations: sanitizeConversations(rawConvos),
           sites: rawSites,
           isThinking: false,
@@ -516,17 +513,15 @@ export const useTYC = create<TYCState>()(
         mode: s.mode,
         model: s.model,
         tools: s.tools,
-        activeBot: s.activeBot,
+        activeAgentId: s.activeAgentId,
         sidebarCollapsed: s.sidebarCollapsed,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state || userTouched) return;
         state.isThinking = false;
-        state.conversations = sanitizeConversations(
-          (state.conversations ?? []).filter((c) => c && c.id !== "c_site" && c.id !== "c_startup" && c.id !== "c_python"),
-        );
-        state.sites = (state.sites ?? []).filter((s) => s && s.id !== "s_aether");
-        if (!isBotId(state.activeBot)) state.activeBot = "core";
+        state.conversations = sanitizeConversations(state.conversations ?? []);
+        state.sites = state.sites ?? [];
+        if (!isSpecializedAgentId(state.activeAgentId)) state.activeAgentId = "supervisor";
         if (!APP_VIEWS.includes(state.view)) {
           state.view = "ide";
         }

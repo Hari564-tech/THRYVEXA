@@ -1,7 +1,4 @@
 import { create } from "zustand";
-import { useCrew } from "./crew-store";
-import { useIntegrations } from "./integrations-store";
-import { useLibrary } from "./library-store";
 import { useTYC } from "./store";
 import type { ClientSnapshot } from "./workspace-schema";
 
@@ -20,17 +17,11 @@ let edits = 0;
 
 function snapshot(): ClientSnapshot {
   const chat = useTYC.getState();
-  const crew = useCrew.getState();
-  const library = useLibrary.getState();
-  const apps = useIntegrations.getState().apps;
   return {
     conversations: chat.conversations,
     sites: chat.sites,
-    crew: crew.projects,
-    crewActiveId: crew.activeId,
-    knowledge: library.knowledge,
-    projects: library.projects,
-    apps,
+    knowledge: [],
+    projects: [],
   };
 }
 
@@ -51,15 +42,6 @@ function apply(value: ClientSnapshot) {
       activeId,
       isThinking: false,
     });
-    const crew = useCrew.getState();
-    const activeCrew = value.crew.some((item) => item.id === value.crewActiveId)
-      ? value.crewActiveId
-      : value.crew.some((item) => item.id === crew.activeId)
-        ? crew.activeId
-        : (value.crew[0]?.id ?? null);
-    useCrew.setState({ projects: value.crew, activeId: activeCrew });
-    useLibrary.getState().replaceLibrary(value.knowledge, value.projects);
-    useIntegrations.setState({ apps: value.apps });
   } finally {
     applying = false;
   }
@@ -106,12 +88,7 @@ function schedule(gen: number) {
 export function startWorkspaceSync() {
   const gen = ++generation;
   if (timer) clearTimeout(timer);
-  const unsubs = [
-    useTYC.subscribe(() => schedule(gen)),
-    useCrew.subscribe(() => schedule(gen)),
-    useLibrary.subscribe(() => schedule(gen)),
-    useIntegrations.subscribe(() => schedule(gen)),
-  ];
+  const unsub = useTYC.subscribe(() => schedule(gen));
   void (async () => {
     const baseline = edits;
     try {
@@ -119,7 +96,7 @@ export function startWorkspaceSync() {
       if (!res.ok) throw new Error("read failed");
       const data = (await res.json()) as {
         authenticated?: boolean;
-        snapshot?: ClientSnapshot & { revision?: number } | null;
+        snapshot?: (ClientSnapshot & { revision?: number }) | null;
       };
       if (gen !== generation) return;
       if (data.authenticated === false) {
@@ -128,8 +105,7 @@ export function startWorkspaceSync() {
         return;
       }
       serverSyncEnabled = true;
-      const busy = useTYC.getState().isThinking || useCrew.getState().running;
-      if (edits !== baseline || busy) {
+      if (edits !== baseline || useTYC.getState().isThinking) {
         await push(gen);
         return;
       }
@@ -148,6 +124,6 @@ export function startWorkspaceSync() {
   return () => {
     if (generation === gen) generation += 1;
     if (timer) clearTimeout(timer);
-    unsubs.forEach((stop) => stop());
+    unsub();
   };
 }

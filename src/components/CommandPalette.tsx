@@ -8,16 +8,15 @@ import {
   FolderKanban,
   GitBranch,
   MessageSquarePlus,
-  MessagesSquare,
   Rocket,
   Search,
+  Server,
   Settings,
-  Sparkles,
   TestTube2,
-  Users,
+  Wrench,
 } from "lucide-react";
 import { useEffect } from "react";
-import { SPECIALISTS } from "@/lib/bots";
+import { SPECIALIZED_AGENTS } from "@/modules/agents/catalog";
 import { useIdeStore } from "@/lib/ide-store";
 import { useTYC } from "@/lib/store";
 
@@ -28,7 +27,7 @@ export function CommandPalette() {
   const setView = useTYC((s) => s.setView);
   const setMode = useTYC((s) => s.setMode);
   const setSettingsOpen = useTYC((s) => s.setSettingsOpen);
-  const setBot = useTYC((s) => s.setBot);
+  const setActiveAgent = useTYC((s) => s.setActiveAgent);
   const conversations = useTYC((s) => s.conversations);
   const selectConversation = useTYC((s) => s.selectConversation);
 
@@ -84,17 +83,16 @@ export function CommandPalette() {
                 setOpen(false);
               }}
             />
-            <Item icon={Users} label="Open the crew" onSelect={() => { setView("crew"); setOpen(false); }} />
-            <Item icon={MessagesSquare} label="Group bots chat" onSelect={() => { setView("group"); setOpen(false); }} />
-            <Item icon={Bot} label="15 Autonomous Agents" onSelect={() => { setView("agents"); setOpen(false); }} />
+            <Item icon={Bot} label="15 Autonomous Agents & Studio" onSelect={() => { setView("agents"); setOpen(false); }} />
+            <Item icon={Server} label="MCP Servers Manager" onSelect={() => { setView("mcp"); setOpen(false); }} />
+            <Item icon={Wrench} label="Skills Registry" onSelect={() => { setView("skills"); setOpen(false); }} />
             <Item icon={Cpu} label="Model Gateway & BYOK" onSelect={() => { setView("models"); setOpen(false); }} />
             <Item icon={GitBranch} label="Git & GitHub" onSelect={() => { setView("github"); setOpen(false); }} />
             <Item icon={TestTube2} label="Testing & Acceptance" onSelect={() => { setView("testing"); setOpen(false); }} />
             <Item icon={Rocket} label="Deployment Center" onSelect={() => { setView("deployment"); setOpen(false); }} />
             <Item icon={BarChart3} label="Usage Analytics" onSelect={() => { setView("analytics"); setOpen(false); }} />
             <Item icon={FolderKanban} label="Projects" onSelect={() => { setView("projects"); setOpen(false); }} />
-            <Item icon={Sparkles} label="TYC Bots" onSelect={() => { setView("bots"); setOpen(false); }} />
-            <Item icon={Sparkles} label="Sites" onSelect={() => { setView("sites"); setOpen(false); }} />
+            <Item icon={AppWindow} label="Sites" onSelect={() => { setView("sites"); setOpen(false); }} />
             <Item
               icon={Code2}
               label="Toggle Terminal / Bottom Panel"
@@ -108,22 +106,22 @@ export function CommandPalette() {
             <Item icon={Settings} label="Settings" onSelect={() => { setSettingsOpen(true); setOpen(false); }} />
           </Command.Group>
           <Command.Group
-            heading="Bots"
+            heading="Agents"
             className="[&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:text-dim"
           >
-            {SPECIALISTS.map((bot) => (
+            {SPECIALIZED_AGENTS.map((agent) => (
               <Command.Item
-                key={bot.id}
-                value={`${bot.name} ${bot.role}`}
+                key={agent.id}
+                value={`${agent.name} ${agent.role}`}
                 onSelect={() => {
-                  setBot(bot.id);
-                  setView("bots");
+                  setActiveAgent(agent.id);
+                  setView("ide");
                   setOpen(false);
                 }}
                 className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-2 text-sm aria-selected:bg-raised"
               >
-                <span>{bot.name}</span>
-                <span className="text-xs text-mist">{bot.role}</span>
+                <span>{agent.name}</span>
+                <span className="text-xs text-mist">{agent.role}</span>
               </Command.Item>
             ))}
           </Command.Group>

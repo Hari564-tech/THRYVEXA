@@ -5,9 +5,6 @@ export const APP_VIEWS = [
   "command",
   "home",
   "sites",
-  "bots",
-  "crew",
-  "group",
   "knowledge",
   "projects",
   "agents",
@@ -77,7 +74,7 @@ export type Conversation = {
   preview: string;
   messages: Message[];
   mode: Mode;
-  botId?: string;
+  agentId?: string;
   updatedAt: number;
 };
 

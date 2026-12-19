@@ -329,25 +329,6 @@ export const SPECIALIZED_AGENTS: AgentDefinition[] = [
   },
 ];
 
-/** @deprecated Legacy CrewBot ID compatibility mapping; will be removed in M7. */
-export const LEGACY_BOT_TO_AGENT: Record<string, SpecializedAgentId> = {
-  core: "supervisor",
-  veda: "researcher",
-  forge: "frontend",
-  anvil: "backend",
-  kite: "planner",
-  scribe: "documentation",
-  lens: "researcher",
-  sentinel: "security",
-  muse: "ui-ux",
-  relay: "devops",
-};
-
 export function findSpecializedAgent(id: SpecializedAgentId): AgentDefinition {
   return SPECIALIZED_AGENTS.find((a) => a.id === id) ?? SPECIALIZED_AGENTS[0];
-}
-
-/** @deprecated Legacy CrewBot ID compatibility helper; will be removed in M7. */
-export function legacyBotToAgent(botId: string): AgentDefinition {
-  return findSpecializedAgent(LEGACY_BOT_TO_AGENT[botId] ?? "supervisor");
 }

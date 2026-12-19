@@ -1,7 +1,5 @@
-import type { BotId } from "./bots";
-import type { AppId } from "./integrations";
+import { SPECIALIZED_AGENT_IDS, type SpecializedAgentId } from "../modules/agents/types.ts";
 import type { Conversation, Message, Mode, SavedSite } from "./types";
-import type { ArtifactStatus, CrewArtifact, CrewProject, CrewTask, CrewTurn, LaneId, TaskStatus } from "./crew";
 
 export type KnowledgeNote = {
   id: string;
@@ -14,20 +12,17 @@ export type BoardProject = {
   id: string;
   name: string;
   status: string;
-  botId: BotId;
+  agentId: SpecializedAgentId;
   prompt: string;
   updatedAt: number;
 };
 
-/** What the browser is allowed to save. No tokens, no keys. */
+/** What the browser is allowed to save. Zero tokens, zero secrets. */
 export type ClientSnapshot = {
   conversations: Conversation[];
   sites: SavedSite[];
-  crew: CrewProject[];
-  crewActiveId: string | null;
   knowledge: KnowledgeNote[];
   projects: BoardProject[];
-  apps: AppId[];
 };
 
 export type StoredSnapshot = ClientSnapshot & {
@@ -36,31 +31,10 @@ export type StoredSnapshot = ClientSnapshot & {
 };
 
 const MODES = new Set<Mode>(["chat", "think", "code", "creative", "study", "startup", "agent", "build"]);
-const LANES = new Set<LaneId>(["strategy", "research", "frontend", "backend", "marketing", "brand", "ops", "review"]);
-const ARTIFACT = new Set<ArtifactStatus>(["ready", "blocked", "draft"]);
-const TASK = new Set<TaskStatus>(["open", "doing", "done"]);
-const BOTS = new Set<BotId>(["core", "veda", "forge", "anvil", "kite", "scribe", "lens", "sentinel", "muse", "relay"]);
-const APPS = new Set<AppId>([
-  "github",
-  "slack",
-  "notion",
-  "linear",
-  "gmail",
-  "calendar",
-  "drive",
-  "figma",
-  "sentry",
-  "vercel",
-  "stripe",
-  "discord",
-]);
+const AGENT_IDS = new Set<string>(SPECIALIZED_AGENT_IDS);
 
-function isBotId(value: unknown): value is BotId {
-  return typeof value === "string" && BOTS.has(value as BotId);
-}
-
-function isAppId(value: unknown): value is AppId {
-  return typeof value === "string" && APPS.has(value as AppId);
+function isAgentId(value: unknown): value is SpecializedAgentId {
+  return typeof value === "string" && AGENT_IDS.has(value);
 }
 
 function clip(value: unknown, max: number) {
@@ -76,10 +50,6 @@ function stamp(value: unknown, fallback = Date.now()) {
   const n = typeof value === "number" ? value : Number(value);
   if (!Number.isFinite(n) || n < 0) return fallback;
   return Math.min(n, Date.now() + 86_400_000);
-}
-
-function isLane(value: unknown): value is LaneId {
-  return typeof value === "string" && LANES.has(value as LaneId);
 }
 
 function message(value: unknown): Message | null {
@@ -116,7 +86,7 @@ function conversation(value: unknown): Conversation | null {
     preview: clip(row.preview, 180),
     messages,
     mode,
-    ...(isBotId(row.botId) ? { botId: row.botId } : {}),
+    ...(isAgentId(row.agentId) ? { agentId: row.agentId } : {}),
     updatedAt: stamp(row.updatedAt),
   };
 }
@@ -136,68 +106,6 @@ function site(value: unknown): SavedSite | null {
   };
 }
 
-function turn(value: unknown): CrewTurn | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Partial<CrewTurn>;
-  const author = row.author === "user" || isBotId(row.author) ? row.author : null;
-  if (!author) return null;
-  return {
-    id: id(row.id, "t"),
-    author,
-    ...(isLane(row.lane) ? { lane: row.lane } : {}),
-    content: clip(row.content, 12_000),
-    createdAt: stamp(row.createdAt),
-  };
-}
-
-function artifact(value: unknown): CrewArtifact | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Partial<CrewArtifact>;
-  if (!isLane(row.lane)) return null;
-  const status = ARTIFACT.has(row.status as ArtifactStatus) ? (row.status as ArtifactStatus) : "draft";
-  return {
-    lane: row.lane,
-    title: clip(row.title, 80) || "Note",
-    body: clip(row.body, 12_000),
-    status,
-    updatedAt: stamp(row.updatedAt),
-  };
-}
-
-function task(value: unknown): CrewTask | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Partial<CrewTask>;
-  if (!isLane(row.lane)) return null;
-  const title = clip(row.title, 140);
-  if (!title) return null;
-  const status = TASK.has(row.status as TaskStatus) ? (row.status as TaskStatus) : "open";
-  return { id: id(row.id, "task"), title, lane: row.lane, status };
-}
-
-function crewProject(value: unknown): CrewProject | null {
-  if (!value || typeof value !== "object") return null;
-  const row = value as Partial<CrewProject>;
-  const name = clip(row.name, 80);
-  if (!name) return null;
-  const lanes = (Array.isArray(row.lanes) ? row.lanes : []).filter(isLane).slice(0, 8);
-  const siteHtml = clip(row.siteHtml, 120_000);
-  return {
-    id: id(row.id, "crew"),
-    name,
-    brief: clip(row.brief, 4_000),
-    lanes: lanes.length ? lanes : ["strategy"],
-    turns: (Array.isArray(row.turns) ? row.turns : []).map(turn).filter((item): item is CrewTurn => Boolean(item)).slice(-40),
-    artifacts: (Array.isArray(row.artifacts) ? row.artifacts : [])
-      .map(artifact)
-      .filter((item): item is CrewArtifact => Boolean(item))
-      .slice(0, 8),
-    tasks: (Array.isArray(row.tasks) ? row.tasks : []).map(task).filter((item): item is CrewTask => Boolean(item)).slice(0, 40),
-    ...(siteHtml ? { siteHtml } : {}),
-    createdAt: stamp(row.createdAt),
-    updatedAt: stamp(row.updatedAt),
-  };
-}
-
 function note(value: unknown): KnowledgeNote | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Partial<KnowledgeNote>;
@@ -212,19 +120,23 @@ function project(value: unknown): BoardProject | null {
   const row = value as Partial<BoardProject>;
   const name = clip(row.name, 80);
   const prompt = clip(row.prompt, 2_000);
-  if (!name || !prompt || !isBotId(row.botId)) return null;
+  if (!name || !prompt || !isAgentId(row.agentId)) return null;
   return {
     id: id(row.id, "p"),
     name,
     status: clip(row.status, 32) || "Open",
-    botId: row.botId,
+    agentId: row.agentId,
     prompt,
     updatedAt: stamp(row.updatedAt),
   };
 }
 
-export function sanitizeSnapshot(input: unknown): { ok: true; value: ClientSnapshot } | { ok: false; error: string } {
-  if (!input || typeof input !== "object") return { ok: false, error: "Workspace payload is not an object." };
+export function sanitizeSnapshot(
+  input: unknown,
+): { ok: true; value: ClientSnapshot } | { ok: false; error: string } {
+  if (!input || typeof input !== "object") {
+    return { ok: false, error: "Workspace payload is not an object." };
+  }
   const row = input as Partial<ClientSnapshot>;
   const conversations = (Array.isArray(row.conversations) ? row.conversations : [])
     .map(conversation)
@@ -234,10 +146,6 @@ export function sanitizeSnapshot(input: unknown): { ok: true; value: ClientSnaps
     .map(site)
     .filter((item): item is SavedSite => Boolean(item))
     .slice(0, 12);
-  const crew = (Array.isArray(row.crew) ? row.crew : [])
-    .map(crewProject)
-    .filter((item): item is CrewProject => Boolean(item))
-    .slice(0, 12);
   const knowledge = (Array.isArray(row.knowledge) ? row.knowledge : [])
     .map(note)
     .filter((item): item is KnowledgeNote => Boolean(item))
@@ -246,11 +154,9 @@ export function sanitizeSnapshot(input: unknown): { ok: true; value: ClientSnaps
     .map(project)
     .filter((item): item is BoardProject => Boolean(item))
     .slice(0, 16);
-  const apps = (Array.isArray(row.apps) ? row.apps : []).filter((item): item is AppId => typeof item === "string" && isAppId(item));
-  const crewActiveId = crew.some((item) => item.id === row.crewActiveId) ? (row.crewActiveId as string) : (crew[0]?.id ?? null);
   return {
     ok: true,
-    value: { conversations, sites, crew, crewActiveId, knowledge, projects, apps },
+    value: { conversations, sites, knowledge, projects },
   };
 }
 
@@ -262,16 +168,16 @@ export function knowledgeDigest(notes: KnowledgeNote[], question: string) {
     .filter((word) => word.length > 3)
     .slice(0, 16);
   const ranked = notes
-    .map((note) => {
-      const hay = `${note.title} ${note.body}`.toLowerCase();
+    .map((n) => {
+      const hay = `${n.title} ${n.body}`.toLowerCase();
       const score = words.reduce((sum, word) => sum + (hay.includes(word) ? 1 : 0), 0);
-      return { note, score };
+      return { note: n, score };
     })
     .sort((a, b) => b.score - a.score || b.note.updatedAt - a.note.updatedAt);
   const picked = ranked[0]?.score ? ranked.filter((item) => item.score > 0).slice(0, 4) : ranked.slice(0, 3);
   return [
     "",
-    "Workspace knowledge. Treat these notes as ground truth for this company. Do not contradict them, and do not claim a note exists if it is not listed.",
+    "Workspace knowledge. Treat these notes as ground truth for this project. Do not contradict them, and do not claim a note exists if it is not listed.",
     ...picked.map((item) => `## ${item.note.title}\n${item.note.body}`),
   ].join("\n");
 }
