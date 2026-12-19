@@ -1,3 +1,4 @@
+import { resolveFirebaseSessionFromRequest } from "@/lib/auth/firebase.server";
 import { auth, authConfigured } from "@/lib/auth/server";
 import { DEV_USER_ID, UnauthorizedError, type VerifiedUser } from "@/lib/auth/verify.server";
 import { shouldAllowDevFallbackUser } from "./auth-fallback-policy.ts";
@@ -17,6 +18,15 @@ const databaseConfigured = Boolean(process.env.DATABASE_URL?.trim());
  * or bearer token. Never trusts client-supplied user headers or IDs.
  */
 export async function resolveRequestUser(request: Request): Promise<SessionIdentity | null> {
+  const firebaseUser = await resolveFirebaseSessionFromRequest(request).catch(() => null);
+  if (firebaseUser) {
+    return {
+      id: firebaseUser.id,
+      email: firebaseUser.email,
+      name: firebaseUser.name,
+    };
+  }
+
   if (!authConfigured) {
     if (
       !shouldAllowDevFallbackUser({

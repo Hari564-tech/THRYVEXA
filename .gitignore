@@ -19,6 +19,7 @@ screenshots/*.json
 artifacts/
 attachments/
 .nexus-data/
+.thryvexa-data/
 
 # Desktop build and packaging outputs
 .desktop-output/

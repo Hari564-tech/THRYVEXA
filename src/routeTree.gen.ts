@@ -31,6 +31,7 @@ import { Route as ApiTerminalRouteImport } from './routes/api/terminal'
 import { Route as ApiWorkspaceRouteImport } from './routes/api/workspace'
 import { Route as ApiAgentsCustomRouteImport } from './routes/api/agents/custom'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiAuthFirebaseRouteImport } from './routes/api/auth/firebase'
 import { Route as ApiContextMemoryRouteImport } from './routes/api/context/memory'
 import { Route as ApiDeployEnvRouteImport } from './routes/api/deploy/env'
 import { Route as ApiDeployExecuteRouteImport } from './routes/api/deploy/execute'
@@ -162,6 +163,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAuthFirebaseRoute = ApiAuthFirebaseRouteImport.update({
+  id: '/api/auth/firebase',
+  path: '/api/auth/firebase',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiContextMemoryRoute = ApiContextMemoryRouteImport.update({
   id: '/api/context/memory',
   path: '/api/context/memory',
@@ -288,6 +294,7 @@ export interface FileRoutesByFullPath {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/firebase': typeof ApiAuthFirebaseRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/env': typeof ApiDeployEnvRoute
   '/api/deploy/execute': typeof ApiDeployExecuteRoute
@@ -332,6 +339,7 @@ export interface FileRoutesByTo {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/firebase': typeof ApiAuthFirebaseRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/env': typeof ApiDeployEnvRoute
   '/api/deploy/execute': typeof ApiDeployExecuteRoute
@@ -377,6 +385,7 @@ export interface FileRoutesById {
   '/api/workspace': typeof ApiWorkspaceRoute
   '/api/agents/custom': typeof ApiAgentsCustomRouteWithChildren
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/auth/firebase': typeof ApiAuthFirebaseRoute
   '/api/context/memory': typeof ApiContextMemoryRoute
   '/api/deploy/env': typeof ApiDeployEnvRoute
   '/api/deploy/execute': typeof ApiDeployExecuteRoute
@@ -423,6 +432,7 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
+    | '/api/auth/firebase'
     | '/api/context/memory'
     | '/api/deploy/env'
     | '/api/deploy/execute'
@@ -467,6 +477,7 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
+    | '/api/auth/firebase'
     | '/api/context/memory'
     | '/api/deploy/env'
     | '/api/deploy/execute'
@@ -511,6 +522,7 @@ export interface FileRouteTypes {
     | '/api/workspace'
     | '/api/agents/custom'
     | '/api/auth/$'
+    | '/api/auth/firebase'
     | '/api/context/memory'
     | '/api/deploy/env'
     | '/api/deploy/execute'
@@ -556,6 +568,7 @@ export interface RootRouteChildren {
   ApiWorkspaceRoute: typeof ApiWorkspaceRoute
   ApiAgentsCustomRoute: typeof ApiAgentsCustomRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiAuthFirebaseRoute: typeof ApiAuthFirebaseRoute
   ApiContextMemoryRoute: typeof ApiContextMemoryRoute
   ApiDeployEnvRoute: typeof ApiDeployEnvRoute
   ApiDeployExecuteRoute: typeof ApiDeployExecuteRoute
@@ -724,6 +737,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/auth/firebase': {
+      id: '/api/auth/firebase'
+      path: '/api/auth/firebase'
+      fullPath: '/api/auth/firebase'
+      preLoaderRoute: typeof ApiAuthFirebaseRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/context/memory': {
@@ -977,6 +997,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiWorkspaceRoute: ApiWorkspaceRoute,
   ApiAgentsCustomRoute: ApiAgentsCustomRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiAuthFirebaseRoute: ApiAuthFirebaseRoute,
   ApiContextMemoryRoute: ApiContextMemoryRoute,
   ApiDeployEnvRoute: ApiDeployEnvRoute,
   ApiDeployExecuteRoute: ApiDeployExecuteRoute,

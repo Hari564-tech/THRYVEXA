@@ -91,6 +91,7 @@ const PROTECTED_PATTERNS: Array<{ match: RegExp; reason: string }> = [
   { match: /(?:^|\/)\.grok(?:\/|$)/i, reason: "Platform contract directory requires explicit user action." },
   { match: /(?:^|\/)public\/__grok(?:\/|$)/i, reason: "Platform chrome assets cannot be modified by agents." },
   { match: /\.(?:pem|key|p12|pfx)$/i, reason: "Cryptographic key material is write-protected." },
+  { match: /(?:^|\/)\.thryvexa-data(?:\/|$)|(?:^|\/)\.thryvexa-fb-secret$/i, reason: "Local database and session secret material are protected." },
 ];
 
 /**

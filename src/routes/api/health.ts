@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { getFirebaseWebConfig } from "@/lib/auth/firebase.server";
 import { dbSource, getSql } from "@/lib/db";
 import { configuredProvidersFromKeys } from "@/modules/model-gateway/executor.server";
 import { DEFAULT_MODEL_CATALOG } from "@/modules/model-gateway/registry";
@@ -84,7 +85,10 @@ export const Route = createFileRoute("/api/health")({
           };
         });
 
-        const tokens = await readTotalModelTokens();
+        const [tokens, fbConfig] = await Promise.all([
+          readTotalModelTokens(),
+          getFirebaseWebConfig().catch(() => ({ configured: false, source: "none" as const, config: null })),
+        ]);
         const authProviders = getConfiguredAuthProviders();
 
         return Response.json({
@@ -98,6 +102,11 @@ export const Route = createFileRoute("/api/health")({
           database: dbSource,
           tokens,
           authProviders,
+          firebaseAuth: {
+            configured: fbConfig.configured,
+            source: fbConfig.source,
+            projectId: fbConfig.config?.projectId ?? null,
+          },
         });
       },
     },

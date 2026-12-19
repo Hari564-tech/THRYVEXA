@@ -1,4 +1,5 @@
 import { getRequest } from "@tanstack/react-start/server";
+import { resolveFirebaseSessionFromRequest } from "./firebase.server";
 import { gateIdentityEnabled } from "./gate-identity.server";
 import { auth, authConfigured } from "./server";
 
@@ -60,6 +61,10 @@ export async function getSessionUser(
   if (!authConfigured && !gateIdentityEnabled()) return null;
   const request = getRequest();
   if (!request) return null;
+  const firebaseUser = await resolveFirebaseSessionFromRequest(request).catch(() => null);
+  if (firebaseUser) {
+    return { id: firebaseUser.id, email: firebaseUser.email };
+  }
   let headers = request.headers;
   if (bearerToken) {
     headers = new Headers(request.headers);

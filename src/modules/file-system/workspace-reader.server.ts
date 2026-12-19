@@ -39,6 +39,7 @@ const IGNORED_DIRS = new Set([
   ".desktop-output",
   ".tmp-builder",
   ".nexus-data",
+  ".thryvexa-data",
   "dist",
   "dist-electron",
   "dist-electron-main",

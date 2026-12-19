@@ -1,6 +1,7 @@
 import { genericOAuthClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { runPreSignInSignOut, runSignOut } from "../../../scripts/sign-out-plan.mjs";
+import { firebaseSignOut } from "./firebase-browser";
 import { GROK_PROVIDERS } from "./providers";
 
 /**
@@ -219,14 +220,17 @@ function waitForPopupToken(popup: Window): Promise<string | null> {
  * preview the local clear is sufficient, so it always resolves.
  */
 export async function signOut(redirectTo = "/"): Promise<void> {
+  await firebaseSignOut().catch(() => {});
   await runSignOut({
     livePreview: inLivePreview(),
     hasBearer: Boolean(getBearerToken()),
     // Better Auth resolves with `{ error }` instead of rejecting, so surface a
     // failed response as a rejection for the sequence to act on.
     requestSignOut: async () => {
-      const { error } = await authClient.signOut();
-      if (error) throw new Error(error.message ?? "Sign-out failed");
+      const { error } = await authClient.signOut().catch(() => ({ error: null }));
+      if (error && !/unauthorized|session/i.test(String(error.message ?? ""))) {
+        throw new Error(error.message ?? "Sign-out failed");
+      }
     },
     clearToken: () => setBearerToken(null),
     redirect: () => {

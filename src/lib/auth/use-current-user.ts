@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { authClient, authEnabled } from "./client";
+import { useFirebaseAuthStore } from "./firebase-browser";
 
 /** Normalized user shape used across the app, auth on or off. */
 export type AppUser = {
@@ -66,15 +67,32 @@ export function useCurrentUserState(): CurrentUserState {
 }
 
 function useSessionUserState(): CurrentUserState {
-  const { data, isPending } = authClient.useSession();
+  const { data, isPending: baPending } = authClient.useSession();
+  const fbUser = useFirebaseAuthStore((s) => s.user);
+  const fbPending = useFirebaseAuthStore((s) => s.isPending);
+
   const id = data?.user.id;
   const displayName = data?.user.name ?? null;
   const primaryEmail = data?.user.email ?? null;
   const profileImageUrl = data?.user.image ?? null;
-  const user = useMemo<AppUser | null>(
-    () => (id ? { id, displayName, primaryEmail, profileImageUrl, isDevFallback: false } : null),
-    [id, displayName, primaryEmail, profileImageUrl],
-  );
+
+  const user = useMemo<AppUser | null>(() => {
+    if (fbUser) {
+      return {
+        id: fbUser.id,
+        displayName: fbUser.name,
+        primaryEmail: fbUser.email,
+        profileImageUrl: fbUser.picture,
+        isDevFallback: false,
+      };
+    }
+    if (id) {
+      return { id, displayName, primaryEmail, profileImageUrl, isDevFallback: false };
+    }
+    return null;
+  }, [fbUser, id, displayName, primaryEmail, profileImageUrl]);
+
+  const isPending = !user && (baPending || fbPending);
   return useMemo(() => ({ user, isPending }), [user, isPending]);
 }
 
